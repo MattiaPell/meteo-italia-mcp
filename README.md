@@ -126,6 +126,9 @@ METEO_MCP_DEBUG_PORT=3000 node mcp/dist/index.js
 > `pc_allerte` / `meteo_brief`: la regione di ogni zona di allerta viene da una tabella
 > statica (187 zone DPC) se il bollettino non la riporta: nei giorni senza allerte il
 > filtro `regione` prima non trovava nessuna zona.
+> `meteo_brief`: con sole coordinate la regione (e l'adapter ARPA) viene dalla zona di
+> allerta DPC che contiene il punto (`localita.regioneFonte`); le allerte usano quella
+> zona (`allerte.matching = "zona"`, `allerte.zona`) prima del nome del comune.
 > **Breaking changes 2026-07**: `pc_allerte_wms` → `pc_allerte` (host bollettini defunto,
 > nuova fonte GitHub pcm-dpc), `dpc_radar_vmi` → `dpc_radar` (parsing risposta REST
 > aggiornata alla nuova piattaforma), `arpav_idro` nuova firma.

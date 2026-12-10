@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 export const SERVER_INSTRUCTIONS = `Meteo Italia: previsioni multi-modello e osservazioni per località italiane.
 
 Flusso:
-1. Per qualsiasi richiesta meteo su una località italiana chiama prima \`meteo_brief\` (geocoding incluso; per comuni omonimi passa anche \`regione\`). Non servono altri tool per un quadro generale.
+1. Per qualsiasi richiesta meteo su una località italiana chiama prima \`meteo_brief\` (geocoding incluso; per comuni omonimi passa anche \`regione\`; con sole coordinate la regione è ricavata dalla zona di allerta DPC). Non servono altri tool per un quadro generale.
 2. Approfondisci con i tool singoli solo se il brief segnala divergenze/anomalie o se la domanda lo richiede: ensemble (open_meteo_ensemble), radar (dpc_radar), fulmini (dmi_lightning), idro (floods_it_monitoring, open_meteo_flood), mare (open_meteo_marine), aria/pollini (open_meteo_air_quality, meteo_pollen), satellite (eumetsat_satellite_info).
 3. Per contesti specifici (montagna, agricoltura, cantiere, nautica, salute, energia) usa dopo il brief meteo_bioclimatic_indices, meteo_local_phenomena e meteo_reference_guidelines.
 4. Non stimare a memoria ciò che un tool può fornire. Se una fonte è assente o in errore, dichiaralo: non riempire il vuoto con numeri inventati.

@@ -9,7 +9,7 @@ import { dynamicWeights, skillsFromVerification, ModelSkill } from "./model_scor
 import { fetchVerificationData, processModelVerification, DailyBag } from "./verification.js";
 import { fetchMetarVerification, skillsFromMetar } from "./metar_verification.js";
 import { normalizeModelId } from "./models.js";
-import { fetchLatestBulletin, fetchRadarLatest, normalizeName } from "./dpc.js";
+import { fetchLatestBulletin, fetchRadarLatest, normalizeName, regionAt } from "./dpc.js";
 import type { BriefData, PassThrough } from "./brief_types.js";
 import {
   processNwpResult,
@@ -340,7 +340,11 @@ function runBriefCore({
     const radarTask = fetchRadarLatest("VMI");
     const metarTask = fetchMetarData(icaoList);
     const ensembleTask = fetchEnsembleData(lat!, lon!, days);
-    const arpaTask = fetchArpaData(lat!, lon!, regioneEff);
+    // Solo coordinate, senza regione: la ricava dalla zona di allerta DPC che contiene il punto.
+    const regioneTask: Promise<string | undefined> = regioneEff
+      ? Promise.resolve(regioneEff)
+      : allerteTask.then((b) => regionAt(b, lat!, lon!)).catch(() => undefined);
+    const arpaTask = regioneTask.then((r) => fetchArpaData(lat!, lon!, r));
     const normalizedModels = chosenModels.map(normalizeModelId);
     // Non è una fonte: se fallisce restano i pesi statici.
     const calibTask = fetchCalibration(lat!, lon!, normalizedModels, icaoList[0]).catch(() => NESSUNA_CALIBRAZIONE);
@@ -368,7 +372,9 @@ function runBriefCore({
       calib,
     );
 
-    const allerte = processAllerteResult(allerteR, comune, regioneEff, errori);
+    const regioneFinale = await regioneTask;
+    const regioneFonte = regione ? "parametro" : regioneEff ? "geocoding" : regioneFinale ? "coordinate" : null;
+    const allerte = processAllerteResult(allerteR, comune, regioneFinale, errori, { lat: lat!, lon: lon! });
 
     // Radar
     const radar: BriefData["radar"] =
@@ -404,7 +410,8 @@ function runBriefCore({
     const data: BriefData = {
       localita: {
         nome: comune ?? null,
-        regione: regioneEff ?? null,
+        regione: regioneFinale ?? null,
+        regioneFonte,
         lat,
         lon,
         elevation,
@@ -456,7 +463,7 @@ export function registerBrief(server: McpServer) {
     {
       title: "Brief Meteo Multi-Fonte (default per qualsiasi località italiana)",
       description:
-        "UNICO tool da chiamare per una richiesta meteo su una località italiana: aggrega in parallelo (1) previsione multi-modello Open-Meteo con consensus pesato (per macroarea, calibrato sull'errore recente dei modelli per la temperatura, contro METAR vicini o ERA5) e spread, (2) allerte Protezione Civile per il comune, (3) stato radar DPC, (4) METAR delle 3 stazioni ICAO più vicine, (5) osservazioni/bollettino ARPA regionale quando disponibili (Veneto, Trentino, Marche, Lombardia, Friuli Venezia Giulia, Emilia-Romagna, Piemonte), (6) probabilità giornaliere da ensemble ECMWF (pioggia ≥1/≥10 mm, gelo, caldo estremo, raffica ≥60 km/h) e spread. Ogni fonte riporta il suo stato (ok/errore/non coperta) e le divergenze tra fonti sono calcolate automaticamente. Usa questo PRIMA di qualsiasi approfondimento con i tool singoli.",
+        "UNICO tool da chiamare per una richiesta meteo su una località italiana: aggrega in parallelo (1) previsione multi-modello Open-Meteo con consensus pesato (per macroarea, calibrato sull'errore recente dei modelli per la temperatura, contro METAR vicini o ERA5) e spread, (2) allerte Protezione Civile per la zona di allerta che contiene il punto (o per il comune), (3) stato radar DPC, (4) METAR delle 3 stazioni ICAO più vicine, (5) osservazioni/bollettino ARPA regionale quando disponibili (Veneto, Trentino, Marche, Lombardia, Friuli Venezia Giulia, Emilia-Romagna, Piemonte), (6) probabilità giornaliere da ensemble ECMWF (pioggia ≥1/≥10 mm, gelo, caldo estremo, raffica ≥60 km/h) e spread. Ogni fonte riporta il suo stato (ok/errore/non coperta) e le divergenze tra fonti sono calcolate automaticamente. Usa questo PRIMA di qualsiasi approfondimento con i tool singoli.",
       inputSchema: {
         nome: z
           .string()
@@ -468,7 +475,7 @@ export function registerBrief(server: McpServer) {
           .string()
           .optional()
           .describe(
-            "Regione (es. 'Veneto') — attiva l'adapter ARPA regionale e, con `nome`, sceglie l'omonimo in questa regione. Auto da geocoding se possibile.",
+            "Regione (es. 'Veneto') — attiva l'adapter ARPA regionale e, con `nome`, sceglie l'omonimo in questa regione. Auto da geocoding o, con sole coordinate, dalla zona di allerta DPC che contiene il punto.",
           ),
         days: z.coerce.number().int().min(1).max(7).default(3).describe("Giorni di previsione (1-7)"),
         models: z.string().optional().describe(`Lista modelli Open-Meteo, default ${DEFAULT_MODELS}`),

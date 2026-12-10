@@ -63,7 +63,9 @@ export interface AllerteSection {
   bollettino?: { nome: string | null; emissione: string | null; nota?: string };
   comune?: string | null;
   regione?: string | null;
-  matching?: "comune" | "regione" | "nazionale";
+  /** zona = zona di allerta che contiene le coordinate (più precisa del comune). */
+  matching?: "zona" | "comune" | "regione" | "nazionale";
+  zona?: string | null;
   nota?: string;
   oggi?: AlertZoneOut[];
   domani?: AlertZoneOut[];
@@ -98,6 +100,8 @@ export interface BriefData {
   localita: {
     nome: string | null;
     regione: string | null;
+    /** Da dove viene `regione`: parametro, geocoding o zona DPC alle coordinate. */
+    regioneFonte: "parametro" | "geocoding" | "coordinate" | null;
     lat: number | undefined;
     lon: number | undefined;
     elevation: number | null | undefined;
