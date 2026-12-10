@@ -7,7 +7,8 @@ import { getWeights, weightedMean, Macroarea } from "./model_tuning.js";
 import { DynamicWeightResult } from "./model_scoring.js";
 import { normalizeModelId } from "./models.js";
 import { parseMetarStation, RawMetar } from "./italian_sources.js";
-import { filterZones, maxLevel, BulletinResult, BulletinZone } from "./dpc.js";
+import { filterZones, maxLevel, zoneAt, BulletinResult, BulletinZone } from "./dpc.js";
+import type { RadarPointResult } from "./radar_point.js";
 import type { AllerteSection, EnsembleSection, MetarSection, NwpDay, NwpSection, SourceStatus } from "./brief_types.js";
 
 /** Finestra (giorni) per misurare l'errore recente dei modelli vs ERA5. ERA5 ha ~5 giorni di ritardo: i più recenti restano vuoti. */
@@ -123,6 +124,7 @@ export function processAllerteResult(
   comune?: string,
   regioneEff?: string,
   errori: string[] = [],
+  punto?: { lat: number; lon: number },
 ): AllerteSection {
   let allerte: AllerteSection = { status: sourceStatus(allerteR) };
   if (allerteR.status === "fulfilled" && allerteR.value.ok) {
@@ -132,8 +134,14 @@ export function processAllerteResult(
     const livelloComune = zoneOggi.length > 0 || zoneDomani.length > 0;
     let zoneOggiEff = zoneOggi;
     let zoneDomaniEff = zoneDomani;
-    let matching: "comune" | "regione" | "nazionale" = livelloComune ? "comune" : "nazionale";
-    if (!livelloComune && regioneEff) {
+    let matching: "zona" | "comune" | "regione" | "nazionale" = livelloComune ? "comune" : "nazionale";
+    // La zona che contiene il punto batte il nome del comune (273 comuni sono divisi tra più zone).
+    const zonaPunto = punto ? zoneAt(b.today.length ? b.today : b.tomorrow, punto.lat, punto.lon) : null;
+    if (zonaPunto) {
+      zoneOggiEff = b.today.filter((z) => z.zona === zonaPunto.zona);
+      zoneDomaniEff = b.tomorrow.filter((z) => z.zona === zonaPunto.zona);
+      matching = "zona";
+    } else if (!livelloComune && regioneEff) {
       zoneOggiEff = filterZones(b.today, undefined, regioneEff);
       zoneDomaniEff = filterZones(b.tomorrow, undefined, regioneEff);
       matching = "regione";
@@ -148,7 +156,7 @@ export function processAllerteResult(
       return m >= 0 ? m : null;
     };
     const nota =
-      matching === "comune"
+      matching === "comune" || matching === "zona"
         ? null
         : matching === "regione"
           ? `Comune non individuato nel bollettino ('${comune ?? "non fornito"}'); allerta a livello regione '${regioneEff}'.`
@@ -159,6 +167,7 @@ export function processAllerteResult(
       comune: comune ?? null,
       regione: regioneEff ?? null,
       matching,
+      zona: zonaPunto?.zona ?? null,
       ...(nota ? { nota } : {}),
       oggi: zoneOggiEff.map((z) => ({ zona: z.zona, regione: z.regione, livelli: z.livelli })),
       domani: zoneDomaniEff.map((z) => ({ zona: z.zona, regione: z.regione, livelli: z.livelli })),
@@ -264,6 +273,18 @@ function getAllerteDivergences(allerte: AllerteSection, nwp: NwpSection): string
   return divergenze;
 }
 
+/** Soglia SRI (mm/h) oltre la quale la pioggia radar nel punto è significativa. */
+const RADAR_PIOGGIA_MMH = 0.5;
+
+function getRadarDivergences(radar: RadarPointResult | undefined, nwp: NwpSection): string[] {
+  const v = radar?.punto?.valore;
+  const day1 = nwp?.giorni?.[0];
+  if (v != null && v >= RADAR_PIOGGIA_MMH && day1?.precipMaxMm != null && day1.precipMaxMm < 1) {
+    return [`Radar DPC: pioggia in corso nel punto (${v} mm/h) ma NWP oggi max ${day1.precipMaxMm}mm`];
+  }
+  return [];
+}
+
 function getEnsembleDivergences(ensemble: EnsembleSection): string[] {
   const divergenze: string[] = [];
   if (ensemble?.tempSpreadMaxC != null && ensemble.tempSpreadMaxC > 4) {
@@ -277,11 +298,13 @@ export function computeDivergences(
   metar: MetarSection,
   allerte: AllerteSection,
   ensemble: EnsembleSection,
+  radar?: RadarPointResult,
 ) {
   return [
     ...getNwpDivergences(nwp),
     ...getMetarDivergences(metar),
     ...getAllerteDivergences(allerte, nwp),
     ...getEnsembleDivergences(ensemble),
+    ...getRadarDivergences(radar, nwp),
   ];
 }

@@ -14,7 +14,7 @@ import { MeteoError } from "../errors.js";
 const mocks = vi.hoisted(() => ({
   apiGet: vi.fn(),
   fetchLatestBulletin: vi.fn(),
-  fetchRadarLatest: vi.fn(),
+  radarAtPoint: vi.fn(),
   runBriefArpa: vi.fn(),
 }));
 
@@ -41,8 +41,12 @@ vi.mock("../dpc.js", async (importOriginal) => {
   return {
     ...actual,
     fetchLatestBulletin: mocks.fetchLatestBulletin,
-    fetchRadarLatest: mocks.fetchRadarLatest,
   };
+});
+
+vi.mock("../radar_point.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../radar_point.js")>();
+  return { ...actual, radarAtPoint: mocks.radarAtPoint };
 });
 
 // vi.mock è hoistato: nessun loop, le 7 righe devono essere esplicite.
@@ -138,7 +142,16 @@ const ALLETE_OK = (comuni: string[], temporali = 1) => ({
   tomorrow: [],
 });
 
-const RADAR_OK = { ok: true, prodotto: "VMI", stato: "disponibile" };
+const RADAR_OK = {
+  ok: true,
+  product: "SRI",
+  time: 1,
+  timeIso: "2026-08-29T12:00:00.000Z",
+  period: null,
+  ageMinutes: 3,
+  unita: "mm/h",
+  punto: { valore: 0, fuoriGriglia: false, raggioKm: 5, maxRaggio: null, pixelValidi: 80, pixelTotali: 80 },
+};
 const ARPA_OK = { ok: true, agenzia: "ARPAV", stazioni: [{ nome: "Rovigo", temp: 24 }] };
 
 /** METAR LIML (Linate, ~7km da Milano centro) e LIMC (Malpensa). */
@@ -207,7 +220,7 @@ function setFixtures(o: FixtureOpts = {}) {
     if (o.allerteThrow) return Promise.reject(new MeteoError("NETWORK", "Network error contacting DPC"));
     return Promise.resolve(o.allerte ?? ALLETE_OK(["Milano", "Rovigo"], 0));
   });
-  mocks.fetchRadarLatest.mockImplementation(() => {
+  mocks.radarAtPoint.mockImplementation(() => {
     if (o.radarThrow) return Promise.reject(new MeteoError("NETWORK", "Network error contacting radar DPC"));
     return Promise.resolve(o.radar ?? RADAR_OK);
   });
@@ -268,6 +281,81 @@ describe("runBrief — tutte le fonti ok", () => {
     expect(r.data!.arpaRegionale.ok).toBe(true);
     expect(r.data!.divergenze).toEqual([]);
     expect(r.data!.errori).toEqual([]);
+  });
+});
+
+describe("runBrief — modelli di default", () => {
+  it("senza `models` interroga anche ECMWF AIFS (ecmwf_aifs025_single)", async () => {
+    const { models: _omit, ...senzaModelli } = PARAM_MILANO;
+    void _omit;
+    await runBrief(senzaModelli);
+    const nwpCall = mocks.apiGet.mock.calls.find(
+      ([url, params]) => String(url).includes("api.open-meteo.com/v1/forecast") && params?.current,
+    );
+    expect(nwpCall?.[1]?.models).toContain("ecmwf_aifs025_single");
+    expect(nwpCall?.[1]?.models).toContain("ecmwf_ifs025");
+  });
+});
+
+describe("runBrief — regione dalle coordinate", () => {
+  const ZONA_MILANO_GEO = {
+    ...ZONA_VENETO(["Milano"], 2),
+    zona: "Nodo Idraulico di Milano",
+    regione: "Lombardia",
+    poligoni: [
+      [
+        [
+          [9, 45.3],
+          [9.4, 45.3],
+          [9.4, 45.6],
+          [9, 45.6],
+          [9, 45.3],
+        ],
+      ],
+    ],
+  };
+  const BOLLETTINO_GEO = { ...ALLETE_OK(["Rovigo"], 0), today: [ZONA_VENETO(["Rovigo"], 0), ZONA_MILANO_GEO] };
+
+  it("solo lat/lon: regione e allerta dalla zona DPC che contiene il punto, adapter ARPA scelto", async () => {
+    setFixtures({ allerte: BOLLETTINO_GEO });
+    const r = await runBrief({ latitude: 45.4642, longitude: 9.19, days: 1, models: "ecmwf_ifs025,icon_seamless" });
+    expect(r.data!.localita.regione).toBe("Lombardia");
+    expect(r.data!.localita.regioneFonte).toBe("coordinate");
+    expect(r.data!.allerte.matching).toBe("zona");
+    expect(r.data!.allerte.zona).toBe("Nodo Idraulico di Milano");
+    expect(r.data!.allerte.allertaMaxOggi).toBe(2);
+    expect(mocks.runBriefArpa).toHaveBeenCalledTimes(1);
+  });
+
+  it("punto fuori da ogni zona e bollettino in errore: regione null, nessun crash", async () => {
+    setFixtures({ allerteThrow: true });
+    const r = await runBrief({ latitude: 40, longitude: 5, days: 1, models: "ecmwf_ifs025,icon_seamless" });
+    expect(r.ok).toBe(true);
+    expect(r.data!.localita.regione).toBeNull();
+    expect(r.data!.localita.regioneFonte).toBeNull();
+    expect(r.data!.arpaRegionale.nonCoperto).toContain("regione sconosciuta");
+  });
+
+  it("regione passata dall'utente → regioneFonte parametro", async () => {
+    const r = await runBrief(PARAM_MILANO);
+    expect(r.data!.localita.regioneFonte).toBe("parametro");
+  });
+});
+
+describe("runBrief — radar nel punto", () => {
+  it("chiede SRI nel punto (raggio 5 km) e segnala pioggia in corso non prevista dai modelli", async () => {
+    setFixtures({ radar: { ...RADAR_OK, punto: { ...RADAR_OK.punto, valore: 3.2, intensita: "moderata" } } });
+    const r = await runBrief(PARAM_MILANO);
+    expect(mocks.radarAtPoint).toHaveBeenCalledWith("SRI", 45.4642, 9.19, 5);
+    expect(r.data!.radar.status).toBe("ok");
+    expect(r.data!.radar.punto).toMatchObject({ valore: 3.2, intensita: "moderata" });
+    expect(r.data!.divergenze).toContain("Radar DPC: pioggia in corso nel punto (3.2 mm/h) ma NWP oggi max 0mm");
+  });
+
+  it("radar asciutto o sotto soglia → nessuna divergenza radar", async () => {
+    setFixtures({ radar: { ...RADAR_OK, punto: { ...RADAR_OK.punto, valore: 0.2 } } });
+    const r = await runBrief(PARAM_MILANO);
+    expect(r.data!.divergenze.some((d) => d.startsWith("Radar DPC"))).toBe(false);
   });
 });
 

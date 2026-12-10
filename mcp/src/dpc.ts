@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { apiGet, apiPostJson, toToolResult, ApiResult } from "./http.js";
+import { DPC_ZONE_PER_REGIONE } from "./dpc_zone_regioni.js";
 
 // ---------------------------------------------------------------------------
 // Protezione Civile — bollettino di criticità nazionale
@@ -34,7 +35,11 @@ export interface BulletinZone {
     idrogeologico: string;
   };
   mappa: string;
+  /** Poligoni della zona (lon/lat WGS84): poligono → anelli → [lon, lat]. */
+  poligoni?: Polygon[];
 }
+
+type Polygon = number[][][];
 
 export interface BulletinResult {
   ok: boolean;
@@ -84,6 +89,20 @@ export function extractZoneRegionMap(html: string): Map<string, string> {
   return map;
 }
 
+/** Chiave robusta per i nomi zona: il GeoJSON ha a volte "d?Aosta" per "d'Aosta". */
+function zoneKey(zona: string): string {
+  return normalizeName(zona).replace(/[^a-z0-9]+/g, "");
+}
+
+const STATIC_ZONE_REGION = new Map<string, string>(
+  Object.entries(DPC_ZONE_PER_REGIONE).flatMap(([regione, zone]) => zone.map((z) => [zoneKey(z), regione] as const)),
+);
+
+/** Regione della zona: dalla descrizione del bollettino, altrimenti dalla tabella statica. */
+export function regionOfZone(zona: string, regionByZone: Map<string, string> = new Map()): string | null {
+  return regionByZone.get(normalizeName(zona)) ?? STATIC_ZONE_REGION.get(zoneKey(zona)) ?? null;
+}
+
 interface BulletinMeta {
   name?: string;
   date?: string;
@@ -93,6 +112,74 @@ interface BulletinMeta {
 
 interface ZoneFeature {
   properties?: Record<string, unknown>;
+  geometry?: { type?: unknown; coordinates?: unknown } | null;
+}
+
+/** Polygon / MultiPolygon GeoJSON → lista di poligoni; altro → []. */
+function parsePolygons(g: ZoneFeature["geometry"]): Polygon[] {
+  if (!g || !Array.isArray(g.coordinates)) return [];
+  if (g.type === "Polygon") return [g.coordinates as Polygon];
+  if (g.type === "MultiPolygon") return g.coordinates as Polygon[];
+  return [];
+}
+
+/** Ray casting even-odd su un anello [lon, lat]. */
+function inRing(ring: number[][], x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function inPolygon(poly: Polygon, x: number, y: number): boolean {
+  if (!poly.length || !inRing(poly[0], x, y)) return false;
+  return !poly.slice(1).some((hole) => inRing(hole, x, y));
+}
+
+/** Regione dalle coordinate: quella della zona di allerta DPC che contiene il punto. */
+export function regionAt(b: BulletinResult, lat: number, lon: number): string | undefined {
+  return zoneAt(b.today.length ? b.today : b.tomorrow, lat, lon)?.regione ?? undefined;
+}
+
+/** Distanza oltre la quale un punto fuori da ogni poligono (mare, bordo) non ha zona. */
+const ZONE_SNAP_KM = 5;
+
+/**
+ * Zona di allerta che contiene il punto. Se il punto cade fuori da tutti i
+ * poligoni (costa, poligoni semplificati) prende la zona col bordo più
+ * vicino entro ZONE_SNAP_KM.
+ */
+export function zoneAt(zones: BulletinZone[], lat: number, lon: number): BulletinZone | null {
+  const withGeom = zones.filter((z) => z.poligoni?.length);
+  const hit = withGeom.find((z) => z.poligoni!.some((p) => inPolygon(p, lon, lat)));
+  if (hit) return hit;
+  // Piano locale in km centrato sul punto: distanza punto-segmento sul bordo esterno.
+  const kx = 111.32 * Math.cos((lat * Math.PI) / 180);
+  const ky = 110.57;
+  let best: BulletinZone | null = null;
+  let bestKm = ZONE_SNAP_KM;
+  for (const z of withGeom) {
+    for (const poly of z.poligoni!) {
+      const ring = poly[0] ?? [];
+      for (let i = 1; i < ring.length; i++) {
+        const ax = (ring[i - 1][0] - lon) * kx;
+        const ay = (ring[i - 1][1] - lat) * ky;
+        const bx = (ring[i][0] - lon) * kx;
+        const by = (ring[i][1] - lat) * ky;
+        const len2 = (bx - ax) ** 2 + (by - ay) ** 2;
+        const t = len2 > 0 ? Math.max(0, Math.min(1, -(ax * (bx - ax) + ay * (by - ay)) / len2)) : 0;
+        const km = Math.hypot(ax + t * (bx - ax), ay + t * (by - ay));
+        if (km < bestKm) {
+          bestKm = km;
+          best = z;
+        }
+      }
+    }
+  }
+  return best;
 }
 
 function parseZoneGeojson(
@@ -112,7 +199,7 @@ function parseZoneGeojson(
     const comuniArray = Array.isArray(comuni) ? comuni.map(String) : [];
     zones.push({
       zona,
-      regione: regionByZone.get(normalizeName(zona)) ?? null,
+      regione: regionOfZone(zona, regionByZone),
       comuni: comuniArray,
       normalizedComuni: new Set(comuniArray.map(normalizeName)),
       livelli: {
@@ -122,6 +209,7 @@ function parseZoneGeojson(
       },
       testi: { idraulico: tIdr, temporali: tTemp, idrogeologico: tGeo },
       mappa: String(p["Rappresentata nella mappa"] ?? ""),
+      poligoni: parsePolygons(f?.geometry),
     });
   }
   return zones;

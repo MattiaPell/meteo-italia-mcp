@@ -6,9 +6,13 @@ import {
   filterZones,
   maxLevel,
   normalizeName,
+  regionAt,
+  regionOfZone,
+  zoneAt,
   type BulletinResult,
   type BulletinZone,
 } from "../dpc.js";
+import { DPC_ZONE_PER_REGIONE } from "../dpc_zone_regioni.js";
 import { parseArpavIdroXml, parseArpavIdroStation } from "../regioni/arpav.js";
 import { parseMeteoTrentinoStations, parseMeteoTrentinoObs } from "../regioni/meteotrentino.js";
 import { parseMetarStation } from "../italian_sources.js";
@@ -225,6 +229,82 @@ describe("extractZoneRegionMap", () => {
   it("returns empty map if no matches are found", () => {
     const map = extractZoneRegionMap("<p>No regions here</p>");
     expect(map.size).toBe(0);
+  });
+});
+
+describe("regionOfZone", () => {
+  it("senza descrizione HTML (giorno senza allerte) usa la tabella statica", () => {
+    expect(regionOfZone("Nodo Idraulico di Milano")).toBe("Lombardia");
+    expect(regionOfZone("Basi-E2")).toBe("Basilicata");
+    expect(regionOfZone("Provincia Autonoma di Bolzano")).toBe("Trentino-Alto Adige");
+  });
+
+  it("tollera 'd?Aosta' / \"d'Aosta\" (encoding del GeoJSON)", () => {
+    expect(regionOfZone("Valle di Cogne, Valsavarenche e Valle di Rhêmes")).toBe("Valle d'Aosta");
+    expect(
+      regionOfZone(
+        "Valle d'Aosta centrale, Valle del Gran San Bernardo da Aosta a Valpelline,Valle di Saint-Barthélemy e Valtournenche",
+      ),
+    ).toBe("Valle d'Aosta");
+  });
+
+  it("la descrizione del bollettino ha la precedenza; zona sconosciuta → null", () => {
+    expect(regionOfZone("Costa romagnola", new Map([["costa romagnola", "Emilia Romagna"]]))).toBe("Emilia Romagna");
+    expect(regionOfZone("Zona inventata")).toBeNull();
+  });
+
+  it("tabella: 20 regioni, 187 zone senza nomi duplicati", () => {
+    const zone = Object.values(DPC_ZONE_PER_REGIONE).flat();
+    expect(Object.keys(DPC_ZONE_PER_REGIONE)).toHaveLength(20);
+    expect(zone).toHaveLength(187);
+    expect(new Set(zone.map((z) => normalizeName(z).replace(/[^a-z0-9]+/g, ""))).size).toBe(187);
+  });
+});
+
+describe("zoneAt / regionAt", () => {
+  const sq = (x0: number, y0: number, x1: number, y1: number) => [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
+    [x0, y0],
+  ];
+  const zona = (nome: string, regione: string, poligoni: number[][][][]): BulletinZone => ({
+    zona: nome,
+    regione,
+    comuni: [],
+    normalizedComuni: new Set(),
+    livelli: { idraulico: 0, temporali: 0, idrogeologico: 0 },
+    testi: { idraulico: "", temporali: "", idrogeologico: "" },
+    mappa: "",
+    poligoni,
+  });
+  // Lombardia: quadrato con un buco; Piemonte: multipoligono (due quadrati).
+  const zones = [
+    zona("Nodo Idraulico di Milano", "Lombardia", [[sq(9, 45, 10, 46), sq(9.4, 45.4, 9.6, 45.6)]]),
+    zona("Pianura Cuneese", "Piemonte", [[sq(7, 44, 8, 45)], [sq(9.45, 45.45, 9.55, 45.55)]]),
+  ];
+
+  it("trova la zona che contiene il punto (lat/lon → lon/lat GeoJSON)", () => {
+    expect(zoneAt(zones, 45.2, 9.2)?.zona).toBe("Nodo Idraulico di Milano");
+    expect(zoneAt(zones, 44.5, 7.5)?.regione).toBe("Piemonte");
+  });
+
+  it("rispetta i buchi e i multipoligoni", () => {
+    // nel buco della zona lombarda ma dentro il 2° poligono piemontese
+    expect(zoneAt(zones, 45.5, 9.5)?.zona).toBe("Pianura Cuneese");
+  });
+
+  it("fuori dai poligoni: aggancia la zona entro 5 km, altrimenti null", () => {
+    expect(zoneAt(zones, 46.02, 9.5)?.zona).toBe("Nodo Idraulico di Milano"); // ~2 km a nord
+    expect(zoneAt(zones, 42, 12)).toBeNull();
+    expect(zoneAt([{ ...zones[0], poligoni: undefined }], 45.2, 9.2)).toBeNull();
+  });
+
+  it("regionAt usa oggi, o domani se oggi è vuoto", () => {
+    const b: BulletinResult = { ok: true, stamp: null, nome: null, emissione: null, today: [], tomorrow: zones };
+    expect(regionAt(b, 45.2, 9.2)).toBe("Lombardia");
+    expect(regionAt({ ...b, tomorrow: [] }, 45.2, 9.2)).toBeUndefined();
   });
 });
 

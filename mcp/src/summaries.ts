@@ -215,7 +215,7 @@ const KNOWN_MODELS = new Set([
   // `ecmwf_ifs` escluso: Open-Meteo usa `ecmwf_ifs025`.
   "ecmwf_ifs025",
   "ecmwf_ifs025_ensemble_mean",
-  "ecmwf_aifs025",
+  "ecmwf_aifs025_single",
   "icon_seamless",
   "icon_global",
   "icon_eu",

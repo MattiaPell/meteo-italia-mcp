@@ -5,7 +5,7 @@ esposte dal server `meteo-italia`: Open-Meteo (forecast, geocoding, archive,
 marine, air-quality, ensemble, flood/GloFAS, seasonal), reti ARPA regionali
 (Veneto, Trentino, Emilia-Romagna, FVG, Marche, Lombardia, Piemonte),
 Protezione Civile (allerte/radar), CheckWX METAR/TAF, AviationWeather,
-DMI fulmini, floods.it, EUMETSAT. 35 tool totali (29 API + 6 locali).
+DMI fulmini, floods.it, EUMETSAT. 39 tool totali (30 API + 9 locali).
 
 ## Build
 
@@ -60,13 +60,14 @@ automaticamente ad aviationweather.gov per lo stesso prodotto, METAR o TAF.
 | `open_meteo_flood` | Rischio idraulico GloFAS v4 (portata fiumi, 5km) | Esterno |
 | `open_meteo_seasonal` | Outlook stagionale ECMWF SEAS5 (fino a 7 mesi) | Esterno |
 
-### Fonti italiane — Protezione Civile, METAR, fulmini, satellite (7 tool)
+### Fonti italiane — Protezione Civile, METAR, fulmini, satellite (8 tool)
 
 | Tool | Descrizione | Tipo |
 |---|---|---|
 | `meteo_brief` | **Aggregatore multi-fonte**: NWP + allerte PC + radar + METAR + ARPA + ensemble in 1 chiamata. Entry point di default. | Esterno |
 | `pc_allerte` | Bollettino criticità DPC (GitHub pcm-dpc), filtro comune/regione; oggi/domani riallineati alla data corrente | Esterno |
 | `dpc_radar` | Radar-DPC REST (22 prodotti: VMI, SRI, cumulate, IR108, TEMP, VIL/ETM/POH, CAPPI, SITES) | Esterno |
+| `dpc_radar_punto` | Radar-DPC nel punto (GeoTIFF): pioggia in corso SRI mm/h, SRT1, VMI, cumulate; massimo entro un raggio | Esterno |
 | `checkwx_metar_taf` | CheckWX METAR/TAF (senza key: fallback AviationWeather per lo stesso prodotto) | Esterno |
 | `aviationweather_metar` | AviationWeather METAR (fallback, no auth) | Esterno |
 | `dmi_lightning` | DMI Lightning (fulmini, nowcasting temporali) | Esterno |
