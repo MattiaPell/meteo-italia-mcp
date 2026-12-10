@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { computeConfidence, runBrief, registerBrief } from "../brief.js";
+import { computeConfidence, nearestIcao, runBrief, registerBrief } from "../brief.js";
 import { MeteoError } from "../errors.js";
 
 /**
@@ -634,5 +634,16 @@ describe("quota impostata dall'utente", () => {
     expect(r.data!.localita.quotaImpostata).toBe(false);
     const nwpCall = findNwpCall();
     expect(nwpCall?.[1]).not.toHaveProperty("elevation");
+  });
+});
+
+describe("nearestIcao", () => {
+  it.each([
+    ["Pisa", 43.716, 10.401, "LIRP"],
+    ["Ancona", 43.617, 13.518, "LIPY"],
+    ["Comiso", 36.95, 14.607, "LICB"],
+    ["Lampedusa", 35.51, 12.6, "LICD"],
+  ])("%s → %s", (_nome, lat, lon, icao) => {
+    expect(nearestIcao(lat, lon, 1)[0].icao).toBe(icao);
   });
 });
