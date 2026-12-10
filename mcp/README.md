@@ -86,7 +86,7 @@ A `debug` si vede ogni chiamata upstream riuscita; a `warn` retry ed errori upst
 | `arpa_marche_stazione` | Marche | Dettaglio stazione con sensori | Esterno |
 | `arpa_marche_grandezze` | Marche | Grandezze misurate (unità, codici) | Esterno |
 | `arpa_lombardia_stazioni` | Lombardia | Elenco stazioni idro-nivo-meteo (Socrata) | Esterno |
-| `arpa_lombardia_osservazioni` | Lombardia | Osservazioni recenti (T, pioggia, vento, umidità) | Esterno |
+| `arpa_lombardia_osservazioni` | Lombardia | Osservazioni recenti (T, pioggia, vento, umidità), filtro provincia/tipologia sui soli sensori selezionati | Esterno |
 | `arpa_piemonte_stazioni` | Piemonte | Elenco stazioni meteo (336 stazioni, CC BY) | Esterno |
 | `eumetsat_satellite_info` | — | EUMETSAT metadata satellite (collection, canali) | Esterno |
 

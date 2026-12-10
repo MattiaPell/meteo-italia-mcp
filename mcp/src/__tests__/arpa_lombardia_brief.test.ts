@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { latestBySensor, nearestStations, parseStation, runBriefArpa } from "../regioni/arpa-lombardia.js";
+import {
+  filterSensors,
+  handleArpaLombardiaOsservazioni,
+  latestBySensor,
+  nearestStations,
+  parseStation,
+  runBriefArpa,
+} from "../regioni/arpa-lombardia.js";
 
 const mocks = vi.hoisted(() => ({ apiGet: vi.fn() }));
 vi.mock("../http.js", async (importOriginal) => {
@@ -92,5 +99,61 @@ describe("runBriefArpa (ARPA Lombardia)", () => {
     const r = await runBriefArpa(45.464, 9.19);
     expect(r.ok).toBe(false);
     expect(r.error).toMatch(/Nessuna misura/);
+  });
+});
+
+describe("filterSensors (ARPA Lombardia)", () => {
+  it("filtra per provincia (sigla) e tipologia (prefisso, case-insensitive)", () => {
+    expect(filterSensors(SENSORS, "mi", "temperatura").map((s) => s.idsensore)).toEqual(["2", "4"]);
+    expect(filterSensors(SENSORS, "BS")).toEqual([]);
+    expect(filterSensors(SENSORS)).toHaveLength(4);
+  });
+});
+
+describe("handleArpaLombardiaOsservazioni", () => {
+  beforeEach(() => {
+    mocks.apiGet.mockReset();
+  });
+
+  const OBS = [
+    { idsensore: "2", data: "2026-12-10T08:00:00.000", valore: "0", stato: "VA" },
+    { idsensore: "4", data: "2026-12-10T08:10:00.000", valore: "3.2", stato: "VA" },
+    { idsensore: "3", data: "2026-12-10T08:10:00.000", valore: "-999", stato: "NV" },
+    { idsensore: "999", data: "2026-12-10T08:20:00.000", valore: "7", stato: "VA" },
+  ];
+  function setObs() {
+    mocks.apiGet.mockImplementation((url: string) =>
+      Promise.resolve({ ok: true, url, status: 200, data: url.includes("nf78-nj6b") ? ROWS : OBS, elapsedMs: 1 }),
+    );
+  }
+  type Out = { osservazioni: Array<{ idsensore: string; valore: unknown }>; stazioniRiferimento: unknown[] };
+  const obsCalls = () => mocks.apiGet.mock.calls.filter(([url]) => String(url).includes("647i-nhxk"));
+
+  it("con filtro interroga solo i sensori selezionati e li ordina dal più recente", async () => {
+    setObs();
+    const r = await handleArpaLombardiaOsservazioni({ tipologia: "Temperatura" });
+    expect(obsCalls()).toHaveLength(1);
+    expect(obsCalls()[0][1].$where).toMatch(/^idsensore in\('2','4'\) AND data >= '/);
+    const data = r.structuredContent.data as Out;
+    expect(data.osservazioni.map((o) => [o.idsensore, o.valore])).toEqual([
+      ["4", 3.2],
+      ["2", 0],
+    ]);
+    expect(data.stazioniRiferimento).toHaveLength(2);
+  });
+
+  it("senza filtro usa solo il filtro temporale e scarta sensori fuori anagrafica e -999", async () => {
+    setObs();
+    const r = await handleArpaLombardiaOsservazioni({ limit: 10 });
+    expect(obsCalls()[0][1].$where).toMatch(/^data >= '/);
+    const data = r.structuredContent.data as Out;
+    expect(data.osservazioni.map((o) => o.idsensore)).toEqual(["4", "2"]);
+  });
+
+  it("provincia senza sensori: errore senza interrogare le osservazioni", async () => {
+    setObs();
+    const r = await handleArpaLombardiaOsservazioni({ provincia: "BS" });
+    expect(r.isError).toBe(true);
+    expect(obsCalls()).toHaveLength(0);
   });
 });

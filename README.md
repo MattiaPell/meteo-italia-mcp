@@ -97,7 +97,7 @@ METEO_MCP_DEBUG_PORT=3000 node mcp/dist/index.js
 | `arpa_marche_stazione` | ARPA Marche/AMAP dettaglio stazione con sensori | API |
 | `arpa_marche_grandezze` | ARPA Marche/AMAP grandezze misurate | API |
 | `arpa_lombardia_stazioni` | ARPA Lombardia elenco stazioni idro-nivo-meteo | API |
-| `arpa_lombardia_osservazioni` | ARPA Lombardia osservazioni recenti | API |
+| `arpa_lombardia_osservazioni` | ARPA Lombardia osservazioni recenti, filtrabili per provincia e tipologia sensore | API |
 | `arpa_piemonte_stazioni` | ARPA Piemonte elenco stazioni (336 stazioni) | API |
 | `eumetsat_satellite_info` | EUMETSAT (metadata satellite) | API |
 | `meteo_climatology` | Climatologia ERA5 (110 città, anomalie/σ) | Locale |
