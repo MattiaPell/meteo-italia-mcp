@@ -120,6 +120,9 @@ METEO_MCP_DEBUG_PORT=3000 node mcp/dist/index.js
 > (prima prendeva sempre il primo risultato italiano del geocoding).
 > `checkwx_metar_taf` con `type=taf`: senza chiave CheckWX restituisce i TAF da
 > AviationWeather (`data.tafs`) invece di un METAR.
+> `meteo_brief`: tra i modelli di default c'è ECMWF AIFS (`ecmwf_aifs025_single`, modello IA,
+> 0.25°, passo 6 h). L'id `ecmwf_aifs025` usato in pesi/cataloghi è diventato
+> `ecmwf_aifs025_single` (id Open-Meteo corrente).
 > **Breaking changes 2026-07**: `pc_allerte_wms` → `pc_allerte` (host bollettini defunto,
 > nuova fonte GitHub pcm-dpc), `dpc_radar_vmi` → `dpc_radar` (parsing risposta REST
 > aggiornata alla nuova piattaforma), `arpav_idro` nuova firma.

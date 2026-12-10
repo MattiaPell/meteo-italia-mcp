@@ -129,7 +129,7 @@ describe("getWeights", () => {
     // we can check if expected normalized keys are present
     const weights = getWeights("sud");
     expect(weights.ecmwf_ifs025).toBe(1.5);
-    expect(weights.ecmwf_aifs025).toBe(1.2);
+    expect(weights.ecmwf_aifs025_single).toBe(1.2);
     expect(weights.arpege_europe).toBe(1.2);
     expect(weights.gfs_seamless).toBe(1.0);
     expect(weights.icon_seamless).toBe(0.9);

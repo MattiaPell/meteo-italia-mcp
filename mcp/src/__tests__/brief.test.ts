@@ -271,6 +271,19 @@ describe("runBrief — tutte le fonti ok", () => {
   });
 });
 
+describe("runBrief — modelli di default", () => {
+  it("senza `models` interroga anche ECMWF AIFS (ecmwf_aifs025_single)", async () => {
+    const { models: _omit, ...senzaModelli } = PARAM_MILANO;
+    void _omit;
+    await runBrief(senzaModelli);
+    const nwpCall = mocks.apiGet.mock.calls.find(
+      ([url, params]) => String(url).includes("api.open-meteo.com/v1/forecast") && params?.current,
+    );
+    expect(nwpCall?.[1]?.models).toContain("ecmwf_aifs025_single");
+    expect(nwpCall?.[1]?.models).toContain("ecmwf_ifs025");
+  });
+});
+
 describe("runBrief — fonti in errore", () => {
   it("NWP non-ok → ok:false e errore riportato, le altre fonti proseguono", async () => {
     setFixtures({ nwpErrore: true });

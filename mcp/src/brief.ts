@@ -66,7 +66,8 @@ const ICAO_STATIONS: Array<{ icao: string; nome: string; lat: number; lon: numbe
   { icao: "LIBG", nome: "Taranto Grottaglie", lat: 40.52, lon: 17.4 },
 ];
 
-const DEFAULT_MODELS = "italia_meteo_arpae_icon_2i,ecmwf_ifs025,icon_seamless,gfs_seamless,meteofrance_seamless";
+const DEFAULT_MODELS =
+  "italia_meteo_arpae_icon_2i,ecmwf_ifs025,ecmwf_aifs025_single,icon_seamless,gfs_seamless,meteofrance_seamless";
 
 export function nearestIcao(lat: number, lon: number, n: number) {
   return ICAO_STATIONS.map((s) => ({

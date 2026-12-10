@@ -43,7 +43,7 @@ export function getWeights(macroarea: string): Record<string, number> {
     },
     sud: {
       ecmwf_ifs025: 1.5,
-      ecmwf_aifs025: 1.2,
+      ecmwf_aifs025_single: 1.2,
       arpege_europe: 1.2,
       gfs_seamless: 1.0,
       icon_seamless: 0.9,
@@ -51,14 +51,14 @@ export function getWeights(macroarea: string): Record<string, number> {
     },
     sicilia: {
       ecmwf_ifs025: 1.6,
-      ecmwf_aifs025: 1.3,
+      ecmwf_aifs025_single: 1.3,
       arpege_europe: 1.2,
       gfs_seamless: 1.0,
       meteofrance_seamless: 0.8,
     },
     sardegna: {
       ecmwf_ifs025: 1.5,
-      ecmwf_aifs025: 1.3,
+      ecmwf_aifs025_single: 1.3,
       meteofrance_seamless: 1.2,
       arpege_europe: 1.0,
       gfs_seamless: 0.9,

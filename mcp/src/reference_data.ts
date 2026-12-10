@@ -139,8 +139,8 @@ const GLOBAL_MODELS = [
     weight: 0.6,
   },
   {
-    id: "ecmwf_aifs025",
-    name: "ECMWF AIFS (AI model)",
+    id: "ecmwf_aifs025_single",
+    name: "ECMWF AIFS 0.25° Single (AI model)",
     resolution: "25 km",
     coverage: "Globale",
     update: "6h",
@@ -194,15 +194,15 @@ const SELECTION_BY_MACROAREA = {
     note: "ECMWF IFS ha peso elevato",
   },
   sud: {
-    core: "ecmwf_ifs025, ecmwf_aifs025, arpege_europe, icon_seamless, gfs_seamless, meteofrance_seamless",
+    core: "ecmwf_ifs025, ecmwf_aifs025_single, arpege_europe, icon_seamless, gfs_seamless, meteofrance_seamless",
     note: "Usa GFS e ARPEGE per Scirocco e vento sinottico",
   },
   sicilia: {
-    core: "ecmwf_ifs025, ecmwf_aifs025, arpege_europe, gfs_seamless, meteofrance_seamless",
+    core: "ecmwf_ifs025, ecmwf_aifs025_single, arpege_europe, gfs_seamless, meteofrance_seamless",
     note: "ARPAE ICON 2I ha copertura ridotta, usa ECMWF come backbone",
   },
   sardegna: {
-    core: "ecmwf_ifs025, ecmwf_aifs025, meteofrance_seamless, arpege_europe, gfs_seamless",
+    core: "ecmwf_ifs025, ecmwf_aifs025_single, meteofrance_seamless, arpege_europe, gfs_seamless",
     note: "Maestrale dominato da ECMWF e AROME/ARPEGE",
   },
 };
