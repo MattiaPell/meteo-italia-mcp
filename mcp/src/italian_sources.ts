@@ -83,31 +83,49 @@ export function parseMetarStation(s: RawMetar, nwpTempC?: number): MetarStation 
   };
 }
 
+/** Gruppo vento: direzione (3 cifre o VRB), velocità e raffica in nodi. */
+const METAR_WIND_RE = /^(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT$/;
+/** Direzione variabile (es. 350V050), tra vento e visibilità. */
+const METAR_WIND_VAR_RE = /^\d{3}V\d{3}$/;
+/** Temperatura/punto di rugiada, M = negativo (es. M02/M05, 05/M01, 12/). */
+const METAR_TEMP_RE = /^(M?\d{2})\/(M?\d{2})?$/;
+
+const metarSigned = (v: string) => (v.startsWith("M") ? -parseInt(v.slice(1), 10) : parseInt(v, 10));
+
 /** Parse an AviationWeather raw METAR text into the same normalized shape.
  *
- * Visibility is parsed from the first standalone 4-digit metre field (9999
- * means ≥10 km). CAVOK sets unlimited visibility. If `nwpTempC` is provided,
+ * Visibility is the 4-digit metre group after the wind group (and the
+ * optional variable-direction group); 9999 means ≥10 km. CAVOK sets 10 km.
+ * Temperatures with the M prefix are negative. If `nwpTempC` is provided,
  * `parseMetarStation` will compute the forecast-vs-observed temperature delta.
  */
 export function parseRawMetar(
   raw: string,
   _nwpTempC?: number,
 ): RawMetar & { wind_gust_kt: number | null; cavok: boolean } {
-  const temp = raw.match(/\b(\d{2})\/(\d{2})\b/);
-  const wind = raw.match(/(\d{3})(\d{2})(?:G(\d{2}))?KT/);
-  const cavok = /CAVOK/.test(raw);
-  // Visibility is the 4-digit number AFTER the wind group (KT).
-  // Match "KT" then optional spaces, then 4-5 digits (9999 = ≥10km, 10000 = 10km).
-  // Avoid matching digits inside the wind group (e.g. 36012KT → 3601 would be wrong).
-  const afterWind = wind ? raw.slice(raw.indexOf("KT") + 2) : raw;
-  const visMatch = cavok ? null : afterWind.match(/^\s*(\d{4,5})\b/);
-  const visibilityM = visMatch ? parseInt(visMatch[1], 10) : null;
+  // Il gruppo RMK e le tendenze (TEMPO/BECMG/NOSIG) non descrivono l'osservazione.
+  const body = raw.split(/\s(?:RMK|TEMPO|BECMG|NOSIG)\b/)[0];
+  const tokens = body.trim().split(/\s+/);
+  const cavok = tokens.includes("CAVOK");
+
+  const windIdx = tokens.findIndex((t) => METAR_WIND_RE.test(t));
+  const wind = windIdx >= 0 ? tokens[windIdx].match(METAR_WIND_RE) : null;
+
+  let visibilityM: number | null = cavok ? 10000 : null;
+  if (!cavok && windIdx >= 0) {
+    let i = windIdx + 1;
+    if (METAR_WIND_VAR_RE.test(tokens[i] ?? "")) i++;
+    if (/^\d{4}$/.test(tokens[i] ?? "")) visibilityM = parseInt(tokens[i], 10);
+  }
+
+  const temp = tokens.map((t) => t.match(METAR_TEMP_RE)).find((m) => m != null) ?? null;
+
   return {
     raw_text: raw,
-    temp_c: temp ? parseInt(temp[1], 10) : null,
+    temp_c: temp ? metarSigned(temp[1]) : null,
     wind_speed_kt: wind ? parseInt(wind[2], 10) : null,
     wind_gust_kt: wind && wind[3] ? parseInt(wind[3], 10) : null,
-    wind_dir_degrees: wind ? parseInt(wind[1], 10) : null,
+    wind_dir_degrees: wind && wind[1] !== "VRB" ? parseInt(wind[1], 10) : null,
     visibility_statute_mi: visibilityM != null ? visibilityM / 1609.34 : null,
     cavok,
   };
