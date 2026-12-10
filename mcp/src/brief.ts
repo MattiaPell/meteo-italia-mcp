@@ -9,7 +9,8 @@ import { dynamicWeights, skillsFromVerification, ModelSkill } from "./model_scor
 import { fetchVerificationData, processModelVerification, DailyBag } from "./verification.js";
 import { fetchMetarVerification, skillsFromMetar } from "./metar_verification.js";
 import { normalizeModelId } from "./models.js";
-import { fetchLatestBulletin, fetchRadarLatest, normalizeName, regionAt } from "./dpc.js";
+import { fetchLatestBulletin, normalizeName, regionAt } from "./dpc.js";
+import { radarAtPoint } from "./radar_point.js";
 import type { BriefData, PassThrough } from "./brief_types.js";
 import {
   processNwpResult,
@@ -337,7 +338,8 @@ function runBriefCore({
 
     const nwpTask = fetchNwpData(lat!, lon!, chosenModels, days, elevationOverride);
     const allerteTask = fetchLatestBulletin();
-    const radarTask = fetchRadarLatest("VMI");
+    // Pioggia in corso nel punto (SRI, mm/h) e massimo entro 5 km.
+    const radarTask = radarAtPoint("SRI", lat!, lon!, 5);
     const metarTask = fetchMetarData(icaoList);
     const ensembleTask = fetchEnsembleData(lat!, lon!, days);
     // Solo coordinate, senza regione: la ricava dalla zona di allerta DPC che contiene il punto.
@@ -392,7 +394,13 @@ function runBriefCore({
     const arpa: PassThrough & { ok?: boolean } =
       arpaR.status === "fulfilled" ? (arpaR.value as PassThrough & { ok?: boolean }) : { status: "errore" };
 
-    const divergenze = computeDivergences(nwp, metar, allerte, ensemble);
+    const divergenze = computeDivergences(
+      nwp,
+      metar,
+      allerte,
+      ensemble,
+      radarR.status === "fulfilled" ? radarR.value : undefined,
+    );
 
     const nFontiOk = [
       nwp.status,
@@ -463,7 +471,7 @@ export function registerBrief(server: McpServer) {
     {
       title: "Brief Meteo Multi-Fonte (default per qualsiasi località italiana)",
       description:
-        "UNICO tool da chiamare per una richiesta meteo su una località italiana: aggrega in parallelo (1) previsione multi-modello Open-Meteo con consensus pesato (per macroarea, calibrato sull'errore recente dei modelli per la temperatura, contro METAR vicini o ERA5) e spread, (2) allerte Protezione Civile per la zona di allerta che contiene il punto (o per il comune), (3) stato radar DPC, (4) METAR delle 3 stazioni ICAO più vicine, (5) osservazioni/bollettino ARPA regionale quando disponibili (Veneto, Trentino, Marche, Lombardia, Friuli Venezia Giulia, Emilia-Romagna, Piemonte), (6) probabilità giornaliere da ensemble ECMWF (pioggia ≥1/≥10 mm, gelo, caldo estremo, raffica ≥60 km/h) e spread. Ogni fonte riporta il suo stato (ok/errore/non coperta) e le divergenze tra fonti sono calcolate automaticamente. Usa questo PRIMA di qualsiasi approfondimento con i tool singoli.",
+        "UNICO tool da chiamare per una richiesta meteo su una località italiana: aggrega in parallelo (1) previsione multi-modello Open-Meteo con consensus pesato (per macroarea, calibrato sull'errore recente dei modelli per la temperatura, contro METAR vicini o ERA5) e spread, (2) allerte Protezione Civile per la zona di allerta che contiene il punto (o per il comune), (3) radar DPC nel punto (pioggia in corso SRI in mm/h e massimo entro 5 km), (4) METAR delle 3 stazioni ICAO più vicine, (5) osservazioni/bollettino ARPA regionale quando disponibili (Veneto, Trentino, Marche, Lombardia, Friuli Venezia Giulia, Emilia-Romagna, Piemonte), (6) probabilità giornaliere da ensemble ECMWF (pioggia ≥1/≥10 mm, gelo, caldo estremo, raffica ≥60 km/h) e spread. Ogni fonte riporta il suo stato (ok/errore/non coperta) e le divergenze tra fonti sono calcolate automaticamente. Usa questo PRIMA di qualsiasi approfondimento con i tool singoli.",
       inputSchema: {
         nome: z
           .string()

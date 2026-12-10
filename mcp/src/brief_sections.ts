@@ -8,6 +8,7 @@ import { DynamicWeightResult } from "./model_scoring.js";
 import { normalizeModelId } from "./models.js";
 import { parseMetarStation, RawMetar } from "./italian_sources.js";
 import { filterZones, maxLevel, zoneAt, BulletinResult, BulletinZone } from "./dpc.js";
+import type { RadarPointResult } from "./radar_point.js";
 import type { AllerteSection, EnsembleSection, MetarSection, NwpDay, NwpSection, SourceStatus } from "./brief_types.js";
 
 /** Finestra (giorni) per misurare l'errore recente dei modelli vs ERA5. ERA5 ha ~5 giorni di ritardo: i più recenti restano vuoti. */
@@ -272,6 +273,18 @@ function getAllerteDivergences(allerte: AllerteSection, nwp: NwpSection): string
   return divergenze;
 }
 
+/** Soglia SRI (mm/h) oltre la quale la pioggia radar nel punto è significativa. */
+const RADAR_PIOGGIA_MMH = 0.5;
+
+function getRadarDivergences(radar: RadarPointResult | undefined, nwp: NwpSection): string[] {
+  const v = radar?.punto?.valore;
+  const day1 = nwp?.giorni?.[0];
+  if (v != null && v >= RADAR_PIOGGIA_MMH && day1?.precipMaxMm != null && day1.precipMaxMm < 1) {
+    return [`Radar DPC: pioggia in corso nel punto (${v} mm/h) ma NWP oggi max ${day1.precipMaxMm}mm`];
+  }
+  return [];
+}
+
 function getEnsembleDivergences(ensemble: EnsembleSection): string[] {
   const divergenze: string[] = [];
   if (ensemble?.tempSpreadMaxC != null && ensemble.tempSpreadMaxC > 4) {
@@ -285,11 +298,13 @@ export function computeDivergences(
   metar: MetarSection,
   allerte: AllerteSection,
   ensemble: EnsembleSection,
+  radar?: RadarPointResult,
 ) {
   return [
     ...getNwpDivergences(nwp),
     ...getMetarDivergences(metar),
     ...getAllerteDivergences(allerte, nwp),
     ...getEnsembleDivergences(ensemble),
+    ...getRadarDivergences(radar, nwp),
   ];
 }
