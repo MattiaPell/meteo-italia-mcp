@@ -145,6 +145,40 @@ export function extractAviationWeatherStations(payload: unknown, nwpTempC?: numb
   });
 }
 
+/** TAF normalizzato: testo grezzo e validità, da CheckWX decoded o aviationweather.gov JSON. */
+export interface TafSummary {
+  icao: string | null;
+  raw: string | null;
+  emissione: string | null;
+  validoDa: string | null;
+  validoA: string | null;
+}
+
+/** Epoch secondi (aviationweather) o stringa ISO (CheckWX) → ISO; altro → null. */
+function tafTime(v: unknown): string | null {
+  if (typeof v === "number" && Number.isFinite(v)) return new Date(v * 1000).toISOString();
+  return typeof v === "string" && v ? v : null;
+}
+
+export function summarizeTaf(rec: Record<string, unknown>): TafSummary {
+  const ts = (rec.timestamp ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  return {
+    icao: str(rec.icaoId) ?? str(rec.icao),
+    raw: str(rec.rawTAF) ?? str(rec.raw_text),
+    emissione: tafTime(rec.issueTime ?? ts.issued),
+    validoDa: tafTime(rec.validTimeFrom ?? ts.from),
+    validoA: tafTime(rec.validTimeTo ?? ts.to),
+  };
+}
+
+/** Record da una risposta array / { data: [...] } / oggetto singolo. */
+function recordsOf(payload: unknown): Array<Record<string, unknown>> {
+  const inner = Array.isArray(payload) ? payload : ((payload as { data?: unknown } | null)?.data ?? payload);
+  const arr = Array.isArray(inner) ? inner : [inner];
+  return arr.filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
+}
+
 export async function handleCheckwxMetarTaf({
   icao,
   type,
@@ -169,15 +203,17 @@ export async function handleCheckwxMetarTaf({
       },
     );
     if (r.ok) {
-      const inner = (r.data as { data?: unknown } | null)?.data;
-      const arr = (Array.isArray(inner) ? inner : [inner]) as Array<RawMetar | null | undefined>;
-      const stations = arr.filter((s): s is RawMetar => !!s).map((s) => parseMetarStation(s, nwpTempC));
+      const recs = recordsOf((r.data as { data?: unknown } | null)?.data);
+      if (type === "taf") {
+        return toToolResult({ ...r, data: { tafs: recs.map(summarizeTaf), raw: r.data, source: "checkwx" } });
+      }
+      const stations = (recs as RawMetar[]).map((s) => parseMetarStation(s, nwpTempC));
       return toToolResult({ ...r, data: { stations, raw: r.data, source: "checkwx" } });
     }
   }
 
-  // Fallback to aviationweather.gov (no auth)
-  const fallback = await apiGet("https://aviationweather.gov/api/data/metar", {
+  // Fallback to aviationweather.gov (no auth), stesso prodotto richiesto.
+  const fallback = await apiGet(`https://aviationweather.gov/api/data/${type}`, {
     ids: codes,
     format: "json",
   });
@@ -187,12 +223,15 @@ export async function handleCheckwxMetarTaf({
       url: "https://api.checkwx.com + https://aviationweather.gov",
       status: 0,
       data: null,
-      error: "Entrambe le fonti METAR non disponibili (CheckWX + AviationWeather)",
+      error: `Entrambe le fonti ${type.toUpperCase()} non disponibili (CheckWX + AviationWeather)`,
       elapsedMs: fallback.elapsedMs,
     });
   }
-  const payload = fallback.data;
-  const stations = extractAviationWeatherStations(payload, nwpTempC);
+  if (type === "taf") {
+    const tafs = recordsOf(fallback.data).map(summarizeTaf);
+    return toToolResult({ ...fallback, data: { tafs, raw: fallback.data, source: "aviationweather_fallback" } });
+  }
+  const stations = extractAviationWeatherStations(fallback.data, nwpTempC);
   return toToolResult({ ...fallback, data: { stations, raw: fallback.data, source: "aviationweather_fallback" } });
 }
 
@@ -295,7 +334,7 @@ export function registerItalianSources(server: McpServer) {
     {
       title: "CheckWX METAR/TAF",
       description:
-        "Decoded METAR/TAF from CheckWX for one or more ICAO airports. Requires CHECKWX_API_KEY env var. Used by skill Step K. Falls back automatically to aviationweather_metar if key is missing or API fails.",
+        "Decoded METAR/TAF from CheckWX for one or more ICAO airports. Requires CHECKWX_API_KEY env var. Used by skill Step K. Falls back automatically to aviationweather.gov (same product: METAR or TAF) if key is missing or API fails. METAR → data.stations (normalized); TAF → data.tafs (icao, raw, emissione, validoDa, validoA).",
       inputSchema: {
         icao: z.string().describe("Comma-separated ICAO codes, e.g. LIRF,LIMC,LIPE"),
         type: z.enum(["metar", "taf"]).default("metar").describe("Product type"),

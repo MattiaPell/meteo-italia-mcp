@@ -40,9 +40,9 @@ i nomi dei modelli Open-Meteo e debuggare le chiamate prima di usarle in un clie
 Livello con `METEO_MCP_LOG_LEVEL` = `debug` | `info` (default) | `warn` | `error` | `silent`.
 A `debug` si vede ogni chiamata upstream riuscita; a `warn` retry ed errori upstream.
 
-**CheckWX:** il tool `checkwx_metar_taf` richiede la variabile d'ambiente
-`CHECKWX_API_KEY`. Senza key, il tool ritorna un errore esplicito e puoi usare
-`aviationweather_metar` as fallback senza autenticazione.
+**CheckWX:** il tool `checkwx_metar_taf` usa CheckWX se è impostata la variabile
+d'ambiente `CHECKWX_API_KEY`. Senza key (o se CheckWX non risponde) passa
+automaticamente ad aviationweather.gov per lo stesso prodotto, METAR o TAF.
 
 ## Tool esposti (35 totali: 29 API + 6 locali)
 
@@ -67,7 +67,7 @@ A `debug` si vede ogni chiamata upstream riuscita; a `warn` retry ed errori upst
 | `meteo_brief` | **Aggregatore multi-fonte**: NWP + allerte PC + radar + METAR + ARPA + ensemble in 1 chiamata. Entry point di default. | Esterno |
 | `pc_allerte` | Bollettino criticità DPC (GitHub pcm-dpc), filtro comune/regione; oggi/domani riallineati alla data corrente | Esterno |
 | `dpc_radar` | Radar-DPC REST (22 prodotti: VMI, SRI, cumulate, IR108, TEMP, VIL/ETM/POH, CAPPI, SITES) | Esterno |
-| `checkwx_metar_taf` | CheckWX METAR/TAF (richiede key) | Esterno |
+| `checkwx_metar_taf` | CheckWX METAR/TAF (senza key: fallback AviationWeather per lo stesso prodotto) | Esterno |
 | `aviationweather_metar` | AviationWeather METAR (fallback, no auth) | Esterno |
 | `dmi_lightning` | DMI Lightning (fulmini, nowcasting temporali) | Esterno |
 | `floods_it_monitoring` | floods.it idrologia Trentino-Alto Adige | Esterno |
