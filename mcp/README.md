@@ -65,7 +65,7 @@ A `debug` si vede ogni chiamata upstream riuscita; a `warn` retry ed errori upst
 | Tool | Descrizione | Tipo |
 |---|---|---|
 | `meteo_brief` | **Aggregatore multi-fonte**: NWP + allerte PC + radar + METAR + ARPA + ensemble in 1 chiamata. Entry point di default. | Esterno |
-| `pc_allerte` | Bollettino criticità DPC (GitHub pcm-dpc), filtro comune/regione | Esterno |
+| `pc_allerte` | Bollettino criticità DPC (GitHub pcm-dpc), filtro comune/regione; oggi/domani riallineati alla data corrente | Esterno |
 | `dpc_radar` | Radar-DPC REST (22 prodotti: VMI, SRI, cumulate, IR108, TEMP, VIL/ETM/POH, CAPPI, SITES) | Esterno |
 | `checkwx_metar_taf` | CheckWX METAR/TAF (richiede key) | Esterno |
 | `aviationweather_metar` | AviationWeather METAR (fallback, no auth) | Esterno |
@@ -86,7 +86,7 @@ A `debug` si vede ogni chiamata upstream riuscita; a `warn` retry ed errori upst
 | `arpa_marche_stazione` | Marche | Dettaglio stazione con sensori | Esterno |
 | `arpa_marche_grandezze` | Marche | Grandezze misurate (unità, codici) | Esterno |
 | `arpa_lombardia_stazioni` | Lombardia | Elenco stazioni idro-nivo-meteo (Socrata) | Esterno |
-| `arpa_lombardia_osservazioni` | Lombardia | Osservazioni recenti (T, pioggia, vento, umidità) | Esterno |
+| `arpa_lombardia_osservazioni` | Lombardia | Osservazioni recenti (T, pioggia, vento, umidità), filtro provincia/tipologia sui soli sensori selezionati | Esterno |
 | `arpa_piemonte_stazioni` | Piemonte | Elenco stazioni meteo (336 stazioni, CC BY) | Esterno |
 | `eumetsat_satellite_info` | — | EUMETSAT metadata satellite (collection, canali) | Esterno |
 

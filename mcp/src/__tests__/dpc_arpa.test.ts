@@ -1,10 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
   alertLevelFromText,
+  alignBulletinToDate,
   extractZoneRegionMap,
   filterZones,
   maxLevel,
   normalizeName,
+  type BulletinResult,
   type BulletinZone,
 } from "../dpc.js";
 import { parseArpavIdroXml, parseArpavIdroStation } from "../regioni/arpav.js";
@@ -415,5 +417,53 @@ describe("parseMetarStation (aviationweather JSON)", () => {
     expect(s.qnhHpa).toBe(1014);
     expect(s.skyCover).toBe("CAVOK");
     expect(s.decodedVsNwp.tempScarto).toBe(1);
+  });
+});
+
+describe("alignBulletinToDate", () => {
+  const zona = (nome: string): BulletinZone => ({
+    zona: nome,
+    regione: "Veneto",
+    comuni: [],
+    normalizedComuni: new Set(),
+    livelli: { idraulico: 0, temporali: 1, idrogeologico: 0 },
+    testi: { idraulico: "", temporali: "", idrogeologico: "" },
+    mappa: "",
+  });
+  const b: BulletinResult = {
+    ok: true,
+    stamp: "20261209_1430",
+    nome: "Bollettino",
+    emissione: null,
+    today: [zona("oggi-del-bollettino")],
+    tomorrow: [zona("domani-del-bollettino")],
+  };
+
+  it("bollettino emesso oggi: invariato", () => {
+    const r = alignBulletinToDate(b, new Date("2026-12-09T15:00:00Z"));
+    expect(r).toBe(b);
+  });
+
+  it("bollettino di ieri (mattina prima dell'emissione): domani → oggi, domani vuoto", () => {
+    const r = alignBulletinToDate(b, new Date("2026-12-10T08:00:00Z"));
+    expect(r.today.map((z) => z.zona)).toEqual(["domani-del-bollettino"]);
+    expect(r.tomorrow).toEqual([]);
+    expect(r.nota).toContain("2026-12-09");
+  });
+
+  it("usa la data italiana: 23:30 UTC sono le 00:30 del giorno dopo a Roma", () => {
+    const r = alignBulletinToDate(b, new Date("2026-12-09T23:30:00Z"));
+    expect(r.today.map((z) => z.zona)).toEqual(["domani-del-bollettino"]);
+  });
+
+  it("bollettino di due o più giorni fa: nessuna zona valida", () => {
+    const r = alignBulletinToDate(b, new Date("2026-12-11T10:00:00Z"));
+    expect(r.today).toEqual([]);
+    expect(r.tomorrow).toEqual([]);
+    expect(r.nota).toContain("scaduto");
+  });
+
+  it("stamp mancante o non riconosciuto: invariato", () => {
+    expect(alignBulletinToDate({ ...b, stamp: null })).toEqual({ ...b, stamp: null });
   });
 });

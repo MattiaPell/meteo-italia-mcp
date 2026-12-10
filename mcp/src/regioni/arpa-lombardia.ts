@@ -63,6 +63,7 @@ export function parseStation(row: LombardiaStationRow): ArpaLombardiaStation {
 
 let cachedStazioniPromise: Promise<LombardiaStationRow[]> | null = null;
 
+/** Anagrafica completa dei sensori (una riga per sensore): senza $limit Socrata ne restituisce solo 1000. */
 async function getStationsCached(): Promise<LombardiaStationRow[]> {
   if (cachedStazioniPromise !== null) {
     return cachedStazioniPromise;
@@ -70,7 +71,7 @@ async function getStationsCached(): Promise<LombardiaStationRow[]> {
 
   cachedStazioniPromise = (async () => {
     try {
-      const stazioniR = await apiGet("https://www.dati.lombardia.it/resource/nf78-nj6b.json", { $limit: "200" });
+      const stazioniR = await apiGet(STAZIONI_URL, { $limit: "20000" });
       if (stazioniR.ok) {
         return (stazioniR.data as LombardiaStationRow[]) ?? [];
       } else {
@@ -87,58 +88,123 @@ async function getStationsCached(): Promise<LombardiaStationRow[]> {
 }
 
 // --- Adapter per brief.ts (Lombardia) --------------------------------------
-interface NearestStation {
-  idsensore: string | undefined;
-  nome: string | undefined;
-  provincia: string | undefined;
-  tipologia: string | undefined;
-  quota: string | undefined;
+
+/** Stazione (idstazione) con i suoi sensori e la distanza dal punto. */
+export interface LombardiaStationGroup {
+  idstazione: string;
+  nome: string;
+  provincia: string;
+  quota: number | null;
   lat: number;
   lon: number;
   distKm: number;
+  sensori: ArpaLombardiaStation[];
 }
 
-export async function runBriefArpa(lat: number, lon: number): Promise<ArpaBriefResult> {
-  const [stazioni, obsR] = await Promise.allSettled([
-    getStationsCached(),
-    apiGet("https://www.dati.lombardia.it/resource/647i-nhxk.json", {
-      $where: `data >= '${new Date(Date.now() - 7200 * 1000).toISOString().replace(/\.\d{3}Z$/, "")}'`,
-      $order: "data DESC",
-      $limit: "50",
-    }),
-  ]);
-  const stazioniData: LombardiaStationRow[] = stazioni.status === "fulfilled" ? stazioni.value : [];
-  let bestObs: NearestStation | null = null;
-  for (const s of stazioniData) {
-    const slat = parseFloat(s.lat ?? "") || 0;
-    const slon = parseFloat(s.lng ?? "") || 0;
-    if (!slat || !slon) continue;
-    const d = haversine({ lat, lon }, { lat: slat, lon: slon });
-    if (!bestObs || d < bestObs.distKm)
-      bestObs = {
-        idsensore: s.idsensore,
-        nome: s.nomestazione,
+/** Quante stazioni vicine interrogare: la più vicina può non avere dati recenti. */
+const BRIEF_CANDIDATE_STATIONS = 3;
+/** Finestra delle osservazioni per il brief (ore). */
+const BRIEF_OBS_HOURS = 6;
+
+/**
+ * Raggruppa i sensori per stazione e restituisce le `n` stazioni più vicine.
+ * Preferisce le stazioni con un sensore di temperatura (le idrometriche pure
+ * servono poco al brief); se non ce ne sono usa tutte.
+ */
+export function nearestStations(
+  sensors: ArpaLombardiaStation[],
+  lat: number,
+  lon: number,
+  n: number,
+): LombardiaStationGroup[] {
+  const groups = new Map<string, LombardiaStationGroup>();
+  for (const s of sensors) {
+    if (!s.idstazione || !s.lat || !s.lon) continue;
+    let g = groups.get(s.idstazione);
+    if (!g) {
+      g = {
+        idstazione: s.idstazione,
+        nome: s.nomeStazione,
         provincia: s.provincia,
-        tipologia: s.tipologia,
         quota: s.quota,
-        lat: slat,
-        lon: slon,
-        distKm: Math.round(d * 10) / 10,
+        lat: s.lat,
+        lon: s.lon,
+        distKm: Math.round(haversine({ lat, lon }, { lat: s.lat, lon: s.lon }) * 10) / 10,
+        sensori: [],
       };
+      groups.set(s.idstazione, g);
+    }
+    g.sensori.push(s);
   }
-  const osservazioni: ArpaLombardiaObs[] =
-    obsR.status === "fulfilled" && obsR.value.ok
-      ? ((obsR.value.data as ArpaLombardiaObs[]) ?? []).filter((o) => o.valore !== "-999")
-      : [];
+  const all = [...groups.values()];
+  const conTemp = all.filter((g) => g.sensori.some((s) => s.tipologia.toLowerCase().startsWith("temperatura")));
+  return (conTemp.length ? conTemp : all).sort((a, b) => a.distKm - b.distKm).slice(0, n);
+}
+
+/** Ultima misura valida per ogni sensore della stazione, in ordine di tipologia. */
+export function latestBySensor(
+  obs: ArpaLombardiaObs[],
+  sensori: ArpaLombardiaStation[],
+): Array<{ tipologia: string; unita: string; valore: number | string; data: string; stato: string }> {
+  const out = [];
+  for (const s of sensori) {
+    const last = obs
+      .filter((o) => o.idsensore === s.idsensore && o.valore !== "-999")
+      .reduce<ArpaLombardiaObs | null>((best, o) => (!best || o.data > best.data ? o : best), null);
+    if (last) {
+      const v = parseFloat(last.valore);
+      out.push({
+        tipologia: s.tipologia,
+        unita: s.unitaMisura,
+        valore: Number.isFinite(v) ? v : last.valore,
+        data: last.data,
+        stato: last.stato,
+      });
+    }
+  }
+  return out.sort((a, b) => a.tipologia.localeCompare(b.tipologia));
+}
+
+const AGENZIA = "ARPA Lombardia (dati.lombardia.it)";
+
+export async function runBriefArpa(lat: number, lon: number): Promise<ArpaBriefResult> {
+  const candidate = nearestStations((await getStationsCached()).map(parseStation), lat, lon, BRIEF_CANDIDATE_STATIONS);
+  if (!candidate.length) return { ok: false, agenzia: AGENZIA, error: "anagrafica stazioni non disponibile" };
+
+  // Solo id alfanumerici nella clausola SoQL (valori dall'anagrafica upstream).
+  const ids = candidate.flatMap((g) => g.sensori.map((s) => s.idsensore)).filter((id) => /^[0-9A-Za-z_-]+$/.test(id));
+  const from = new Date(Date.now() - BRIEF_OBS_HOURS * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, "");
+  const obsR = await apiGet(OSSERVAZIONI_URL, {
+    $where: `idsensore in(${ids.map((id) => `'${id}'`).join(",")}) AND data >= '${from}'`,
+    $order: "data DESC",
+    $limit: String(ids.length * BRIEF_OBS_HOURS * 6 + 50),
+  });
+  if (!obsR.ok) return { ok: false, agenzia: AGENZIA, error: obsR.error ?? `HTTP ${obsR.status}` };
+  const obs = (obsR.data as ArpaLombardiaObs[] | null) ?? [];
+
+  // Prima stazione (per distanza) con almeno una misura recente.
+  for (const g of candidate) {
+    const misure = latestBySensor(obs, g.sensori);
+    if (!misure.length) continue;
+    return {
+      ok: true,
+      agenzia: AGENZIA,
+      stazioneVicina: {
+        idstazione: g.idstazione,
+        nome: g.nome,
+        provincia: g.provincia,
+        quota: g.quota,
+        lat: g.lat,
+        lon: g.lon,
+        distKm: g.distKm,
+      },
+      osservazioniRecenti: misure,
+    };
+  }
   return {
-    ok: true,
-    agenzia: "ARPA Lombardia (dati.lombardia.it)",
-    stazioneVicina: bestObs,
-    osservazioniRecenti: osservazioni.slice(0, 10).map((o) => ({
-      data: o.data,
-      valore: o.valore,
-      stato: o.stato,
-    })),
+    ok: false,
+    agenzia: AGENZIA,
+    error: `Nessuna misura nelle ultime ${BRIEF_OBS_HOURS}h dalle ${candidate.length} stazioni più vicine`,
   };
 }
 
@@ -173,6 +239,22 @@ export async function handleArpaLombardiaStazioni({
   });
 }
 
+/** Id sensore per clausola SoQL `in(...)`: max per richiesta, per restare entro la lunghezza URL. */
+const SOQL_IN_BATCH = 100;
+
+/** Filtra l'anagrafica per provincia (sigla) e tipologia (prefisso, case-insensitive). */
+export function filterSensors(
+  sensors: ArpaLombardiaStation[],
+  provincia?: string,
+  tipologia?: string,
+): ArpaLombardiaStation[] {
+  const prov = provincia?.trim().toUpperCase();
+  const tip = tipologia?.trim().toLowerCase();
+  return sensors.filter(
+    (s) => (!prov || s.provincia.toUpperCase() === prov) && (!tip || s.tipologia.toLowerCase().startsWith(tip)),
+  );
+}
+
 export async function handleArpaLombardiaOsservazioni({
   provincia,
   tipologia,
@@ -184,49 +266,58 @@ export async function handleArpaLombardiaOsservazioni({
   minuti?: number;
   limit?: number;
 }) {
-  // Step 1: find sensor IDs matching provincia/tipologia
-  const stationParams: Record<string, string> = { $limit: "200" };
-  if (provincia) stationParams.provincia = provincia.toUpperCase();
-  if (tipologia) stationParams.tipologia = tipologia;
-  const stationR = await apiGet(STAZIONI_URL, stationParams);
-  if (!stationR.ok) return toToolResult(stationR);
+  const start = Date.now();
+  const maxRisultati = limit ?? 100;
+  const maxMinuti = minuti ?? 120; // default ultime 2h
 
-  const stations = ((stationR.data as LombardiaStationRow[]) ?? []).map(parseStation);
-  if (!stations.length) {
+  // Step 1: anagrafica completa (cache), filtrata localmente.
+  const sensors = filterSensors((await getStationsCached()).map(parseStation), provincia, tipologia);
+  if (!sensors.length) {
     return toToolResult({
       ok: false,
-      url: stationR.url,
+      url: STAZIONI_URL,
       status: 200,
       data: null,
       error: provincia ? `Nessuna stazione trovata in provincia ${provincia}` : "Nessuna stazione trovata",
-      elapsedMs: Date.now() - 0,
+      elapsedMs: Date.now() - start,
     });
   }
 
-  // Step 2: get recent readings for these sensor IDs
-  // Socrata SODA doesn't support JOIN — we batch by $where on date+ID
-  // Efficient: use $where with date filter and IN clause
-  const maxMinuti = minuti ?? 120; // default last 2h
+  // Step 2: osservazioni recenti. Con un filtro la query è ristretta ai sensori
+  // selezionati (a lotti, per la lunghezza dell'URL); senza filtro tutti i
+  // sensori sono in anagrafica e basta il filtro temporale.
   const fromDate = new Date(Date.now() - maxMinuti * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, "");
+  const dateClause = `data >= '${fromDate}'`;
+  const clauses: string[] = [];
+  if (provincia || tipologia) {
+    // Solo id alfanumerici nella clausola SoQL (valori dall'anagrafica upstream).
+    const ids = sensors.map((s) => s.idsensore).filter((id) => /^[0-9A-Za-z_-]+$/.test(id));
+    for (let i = 0; i < ids.length; i += SOQL_IN_BATCH) {
+      const batch = ids.slice(i, i + SOQL_IN_BATCH).map((id) => `'${id}'`);
+      clauses.push(`idsensore in(${batch.join(",")}) AND ${dateClause}`);
+    }
+  } else {
+    clauses.push(dateClause);
+  }
+  const responses = await Promise.all(
+    clauses.map((where) =>
+      apiGet(OSSERVAZIONI_URL, { $where: where, $order: "data DESC", $limit: String(maxRisultati) }),
+    ),
+  );
+  const failed = responses.find((r) => !r.ok);
+  if (failed) return toToolResult(failed);
 
-  // Socrata SoQL supports $where with IN
-  const obsParams: Record<string, string> = {
-    $where: `data >= '${fromDate}'`,
-    $order: "data DESC",
-    $limit: String(limit ?? 100),
-  };
+  const obs = responses.flatMap((r) => (r.data as ArpaLombardiaObs[] | null) ?? []);
 
-  const obsR = await apiGet(OSSERVAZIONI_URL, obsParams);
-  if (!obsR.ok) return toToolResult(obsR);
-
-  const obs = (obsR.data as ArpaLombardiaObs[]) ?? [];
-
-  // Join with station info
-  const stationMap = new Map(stations.map((s) => [s.idsensore, s]));
+  // Join con l'anagrafica, più recenti prima.
+  const stationMap = new Map(sensors.map((s) => [s.idsensore, s]));
   const enriched = obs
     .filter((o) => stationMap.has(o.idsensore) && o.valore !== "-999")
+    .sort((a, b) => (a.data < b.data ? 1 : a.data > b.data ? -1 : 0))
+    .slice(0, maxRisultati)
     .map((o) => {
       const st = stationMap.get(o.idsensore)!;
+      const v = parseFloat(o.valore);
       return {
         idsensore: o.idsensore,
         stazione: st.nomeStazione,
@@ -234,25 +325,31 @@ export async function handleArpaLombardiaOsservazioni({
         tipologia: st.tipologia,
         unita: st.unitaMisura,
         data: o.data,
-        valore: parseFloat(o.valore) || o.valore,
+        valore: Number.isFinite(v) ? v : o.valore,
         stato: o.stato,
       };
     });
+  const usati = new Set(enriched.map((o) => o.idsensore));
 
   return toToolResult({
-    ...obsR,
+    ok: true,
+    url: responses[0].url,
+    status: responses[0].status,
+    elapsedMs: Date.now() - start,
     data: {
       fonte: "ARPA Lombardia (CC BY 4.0) — dati.lombardia.it",
       intervallo: `ultimi ${maxMinuti} minuti`,
       totale: enriched.length,
-      osservazioni: enriched.slice(0, limit ?? 100),
-      stazioniRiferimento: stations.map((s) => ({
-        id: s.idsensore,
-        nome: s.nomeStazione,
-        provincia: s.provincia,
-        tipologia: s.tipologia,
-        quota: s.quota,
-      })),
+      osservazioni: enriched,
+      stazioniRiferimento: sensors
+        .filter((s) => usati.has(s.idsensore))
+        .map((s) => ({
+          id: s.idsensore,
+          nome: s.nomeStazione,
+          provincia: s.provincia,
+          tipologia: s.tipologia,
+          quota: s.quota,
+        })),
     },
   });
 }

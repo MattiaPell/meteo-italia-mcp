@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { computeConfidence, runBrief, registerBrief } from "../brief.js";
+import { computeConfidence, nearestIcao, runBrief, registerBrief } from "../brief.js";
 import { MeteoError } from "../errors.js";
 
 /**
@@ -535,6 +535,19 @@ describe("pesi dinamici dalla calibrazione", () => {
     expect(r.data!.nwp.giorni![0].tmaxPesata).toBeLessThan(32.2);
   });
 
+  it("la precipitazione pesata usa i pesi statici anche con calibrazione attiva", async () => {
+    const nwp = {
+      ...NWP_DIVERGENTE,
+      daily: { ...NWP_DIVERGENTE.daily, precipitation_sum_ecmwf_ifs025: [0], precipitation_sum_icon_seamless: [10] },
+    };
+    setFixtures({ nwp, calibForecast, calibArchive });
+    const r = await runBrief(PARAM_MILANO);
+    expect(r.data!.nwp.calibrazione!.modelli).toHaveLength(2);
+    // Precip: ECMWF 0 mm, ICON 10 mm con pesi statici 1.3/1.0 → 4.3. Con i pesi
+    // calibrati sulla temperatura verrebbe ~3.6: la calibrazione non misura la pioggia.
+    expect(r.data!.nwp.giorni![0].precipPesataMm).toBe(4.3);
+  });
+
   it("senza dati di calibrazione restano i pesi statici", async () => {
     setFixtures({ nwp: NWP_DIVERGENTE });
     const r = await runBrief(PARAM_MILANO);
@@ -621,5 +634,16 @@ describe("quota impostata dall'utente", () => {
     expect(r.data!.localita.quotaImpostata).toBe(false);
     const nwpCall = findNwpCall();
     expect(nwpCall?.[1]).not.toHaveProperty("elevation");
+  });
+});
+
+describe("nearestIcao", () => {
+  it.each([
+    ["Pisa", 43.716, 10.401, "LIRP"],
+    ["Ancona", 43.617, 13.518, "LIPY"],
+    ["Comiso", 36.95, 14.607, "LICB"],
+    ["Lampedusa", 35.51, 12.6, "LICD"],
+  ])("%s → %s", (_nome, lat, lon, icao) => {
+    expect(nearestIcao(lat, lon, 1)[0].icao).toBe(icao);
   });
 });

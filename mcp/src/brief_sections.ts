@@ -74,7 +74,7 @@ export function processNwpResult(
         precipPesataMm: round1(
           weightedMean(
             byModel((m) => m.precip_sum),
-            pesi,
+            pesiStatici,
           ),
         ),
         precipMaxMm: round1(precs.length ? Math.max(...precs) : null),
@@ -155,7 +155,7 @@ export function processAllerteResult(
           : `Né comune né regione ('${regioneEff ?? "sconosciuta"}') individuati; riportato il massimo nazionale.`;
     allerte = {
       status: "ok",
-      bollettino: { nome: b.nome, emissione: b.emissione },
+      bollettino: { nome: b.nome, emissione: b.emissione, ...(b.nota ? { nota: b.nota } : {}) },
       comune: comune ?? null,
       regione: regioneEff ?? null,
       matching,

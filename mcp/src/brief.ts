@@ -45,8 +45,9 @@ const ICAO_STATIONS: Array<{ icao: string; nome: string; lat: number; lon: numbe
   { icao: "LIPE", nome: "Bologna", lat: 44.53, lon: 11.29 },
   { icao: "LIPR", nome: "Rimini", lat: 44.02, lon: 12.61 },
   { icao: "LIRQ", nome: "Firenze Peretola", lat: 43.81, lon: 11.2 },
-  { icao: "LIRS", nome: "Pisa", lat: 43.68, lon: 10.39 },
+  { icao: "LIRP", nome: "Pisa", lat: 43.68, lon: 10.39 },
   { icao: "LIRZ", nome: "Perugia", lat: 43.1, lon: 12.51 },
+  { icao: "LIPY", nome: "Ancona Falconara", lat: 43.62, lon: 13.36 },
   { icao: "LIRN", nome: "Napoli Capodichino", lat: 40.88, lon: 14.29 },
   { icao: "LIBP", nome: "Pescara", lat: 42.43, lon: 14.18 },
   { icao: "LIBD", nome: "Bari", lat: 41.14, lon: 16.76 },
@@ -60,14 +61,14 @@ const ICAO_STATIONS: Array<{ icao: string; nome: string; lat: number; lon: numbe
   { icao: "LICA", nome: "Lamezia Terme", lat: 38.91, lon: 16.24 },
   { icao: "LICR", nome: "Reggio Calabria", lat: 38.07, lon: 15.65 },
   { icao: "LICG", nome: "Pantelleria", lat: 36.82, lon: 11.97 },
-  { icao: "LIMK", nome: "Comiso", lat: 36.99, lon: 14.6 },
-  { icao: "LIQC", nome: "Lampedusa", lat: 35.5, lon: 12.62 },
+  { icao: "LICB", nome: "Comiso", lat: 36.99, lon: 14.6 },
+  { icao: "LICD", nome: "Lampedusa", lat: 35.5, lon: 12.62 },
   { icao: "LIBG", nome: "Taranto Grottaglie", lat: 40.52, lon: 17.4 },
 ];
 
 const DEFAULT_MODELS = "italia_meteo_arpae_icon_2i,ecmwf_ifs025,icon_seamless,gfs_seamless,meteofrance_seamless";
 
-function nearestIcao(lat: number, lon: number, n: number) {
+export function nearestIcao(lat: number, lon: number, n: number) {
   return ICAO_STATIONS.map((s) => ({
     ...s,
     distKm: Math.round(haversine({ lat, lon }, { lat: s.lat, lon: s.lon }) * 10) / 10,

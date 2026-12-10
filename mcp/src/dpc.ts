@@ -44,6 +44,8 @@ export interface BulletinResult {
   today: BulletinZone[];
   tomorrow: BulletinZone[];
   error?: string;
+  /** Presente se oggi/domani sono stati riallineati alla data corrente. */
+  nota?: string;
 }
 
 /** "Ordinaria criticità per rischio temporali / Allerta gialla" → 1 */
@@ -192,8 +194,46 @@ export async function fetchLatestBulletin(): Promise<BulletinResult> {
   if (!out.today.length && !out.tomorrow.length) {
     out.ok = false;
     out.error = `GeoJSON zone non disponibili per il bollettino ${stamp}`;
+    return out;
   }
-  return out;
+  const aligned = alignBulletinToDate(out);
+  if (!aligned.today.length && !aligned.tomorrow.length) {
+    return { ...aligned, ok: false, error: aligned.nota ?? `Nessuna zona valida per oggi nel bollettino ${stamp}` };
+  }
+  return aligned;
+}
+
+/** Data (YYYY-MM-DD) nel fuso italiano. */
+function romeDate(now: Date): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(now);
+}
+
+/**
+ * Riallinea oggi/domani del bollettino alla data corrente (fuso italiano).
+ * Il bollettino esce ~14:30: prima della nuova emissione l'ultimo disponibile
+ * è di ieri, quindi il suo "domani" è oggi e il domani reale non è coperto.
+ * Un bollettino di due o più giorni fa non copre né oggi né domani.
+ */
+export function alignBulletinToDate(b: BulletinResult, now: Date = new Date()): BulletinResult {
+  const m = b.stamp?.match(/^(\d{4})(\d{2})(\d{2})_/);
+  if (!m) return b;
+  const emesso = `${m[1]}-${m[2]}-${m[3]}`;
+  const giorni = Math.round((Date.parse(romeDate(now)) - Date.parse(emesso)) / 86_400_000);
+  if (giorni <= 0) return b;
+  if (giorni === 1) {
+    return {
+      ...b,
+      today: b.tomorrow,
+      tomorrow: [],
+      nota: `Bollettino del ${emesso} (nuova emissione attesa ~14:30): per oggi vale il suo 'domani', domani non ancora coperto.`,
+    };
+  }
+  return {
+    ...b,
+    today: [],
+    tomorrow: [],
+    nota: `Ultimo bollettino disponibile del ${emesso}: scaduto, non copre oggi.`,
+  };
 }
 
 export function filterZones(zones: BulletinZone[], comune?: string, regione?: string): BulletinZone[] {
@@ -339,7 +379,7 @@ export async function handlePcAllerte({
     : true;
   const data = {
     fonte: "DPC Bollettino di Criticità (GitHub pcm-dpc, CC-BY)",
-    bollettino: { nome: b.nome, emissione: b.emissione, stamp: b.stamp },
+    bollettino: { nome: b.nome, emissione: b.emissione, stamp: b.stamp, ...(b.nota ? { nota: b.nota } : {}) },
     filtro: { comune: comune ?? null, regione: regione ?? null, comuneTrovato: comune ? matched : null },
     allertaMaxOggi: todayZones.length ? maxLevel(todayZones) : null,
     allertaMaxDomani: tomorrowZones.length ? maxLevel(tomorrowZones) : null,
@@ -413,7 +453,7 @@ export function registerDpc(server: McpServer) {
     {
       title: "Protezione Civile Allerte (bollettino di criticità)",
       description:
-        "Livelli di allerta DPC per zona di allerta dal bollettino di criticità nazionale ufficiale (repo GitHub pcm-dpc, aggiornato ogni giorno ~14:30 + aggiornamenti). Filtra per comune (match esatto sulle 7904 anagrafiche) o regione. Restituisce livelli 0-3 per rischio idraulico/temporali/idrogeologico, oggi e domani. Sostituisce pc_allerte_wms (endpoint api.protezionecivile.gov.it defunto).",
+        "Livelli di allerta DPC per zona di allerta dal bollettino di criticità nazionale ufficiale (repo GitHub pcm-dpc, aggiornato ogni giorno ~14:30 + aggiornamenti). Filtra per comune (match esatto sulle 7904 anagrafiche) o regione. Restituisce livelli 0-3 per rischio idraulico/temporali/idrogeologico, oggi e domani, riallineati alla data italiana corrente: prima della nuova emissione vale il 'domani' del bollettino di ieri e domani resta null (vedi bollettino.nota). Sostituisce pc_allerte_wms (endpoint api.protezionecivile.gov.it defunto).",
       inputSchema: {
         comune: z
           .string()
