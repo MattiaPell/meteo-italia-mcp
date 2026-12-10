@@ -143,22 +143,30 @@ const LEVEL_2_HOURLY = [
   "boundary_layer_height",
 ];
 
-/** Appiattisce una serie oraria: con più modelli ogni elemento può essere a sua volta un array. */
-function flatSeries(v: unknown): number[] {
-  if (!Array.isArray(v)) return [];
-  return v.flatMap((a: unknown) => (Array.isArray(a) ? a : [a])).filter((x): x is number => typeof x === "number");
+/**
+ * Valori orari di una variabile su tutti i modelli richiesti. Con più modelli
+ * Open-Meteo suffissa ogni variabile con `_<modello>` (es. `cape_icon_seamless`);
+ * con uno solo (o nessuno) la chiave è il nome base.
+ */
+function hourlyValues(hourly: Record<string, unknown> | undefined, base: string, models?: string[]): number[] {
+  if (!hourly) return [];
+  const keys = [base, ...(models ?? []).map((m) => `${base}_${m}`)];
+  return keys.flatMap((k) => {
+    const v = hourly[k];
+    return Array.isArray(v) ? v.filter((x): x is number => typeof x === "number") : [];
+  });
 }
 
-function checkTriggers(l1Data: { hourly?: Record<string, unknown> } | null | undefined): boolean {
-  const codes = flatSeries(l1Data?.hourly?.weather_code);
-  const capes = flatSeries(l1Data?.hourly?.cape);
-  const precs = flatSeries(l1Data?.hourly?.precipitation);
-  const winds = flatSeries(l1Data?.hourly?.wind_speed_10m);
+export function checkTriggers(
+  l1Data: { hourly?: Record<string, unknown> } | null | undefined,
+  models?: string[],
+): boolean {
+  const hourly = l1Data?.hourly;
   return (
-    codes.some((c) => c >= 80 && c <= 99) ||
-    capes.some((c) => c > 500) ||
-    precs.some((p) => p > 10) ||
-    winds.some((w) => w > 50)
+    hourlyValues(hourly, "weather_code", models).some((c) => c >= 80 && c <= 99) ||
+    hourlyValues(hourly, "cape", models).some((c) => c > 500) ||
+    hourlyValues(hourly, "precipitation", models).some((p) => p > 10) ||
+    hourlyValues(hourly, "wind_speed_10m", models).some((w) => w > 50)
   );
 }
 export async function handleOpenMeteoForecast({
@@ -189,7 +197,7 @@ export async function handleOpenMeteoForecast({
   if (!l1.ok) return toToolResult(l1);
 
   const l1Data = l1.data as { hourly?: Record<string, unknown> } | null;
-  const triggered = checkTriggers(l1Data);
+  const triggered = checkTriggers(l1Data, chosenModels);
 
   let levelUsed: "1" | "2" | "3" = "1";
   let finalRes = l1;
