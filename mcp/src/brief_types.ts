@@ -60,7 +60,7 @@ export interface AlertZoneOut {
 export interface AllerteSection {
   status: SourceStatus;
   error?: string;
-  bollettino?: { nome: string | null; emissione: string | null };
+  bollettino?: { nome: string | null; emissione: string | null; nota?: string };
   comune?: string | null;
   regione?: string | null;
   matching?: "comune" | "regione" | "nazionale";

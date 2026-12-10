@@ -65,7 +65,7 @@ A `debug` si vede ogni chiamata upstream riuscita; a `warn` retry ed errori upst
 | Tool | Descrizione | Tipo |
 |---|---|---|
 | `meteo_brief` | **Aggregatore multi-fonte**: NWP + allerte PC + radar + METAR + ARPA + ensemble in 1 chiamata. Entry point di default. | Esterno |
-| `pc_allerte` | Bollettino criticità DPC (GitHub pcm-dpc), filtro comune/regione | Esterno |
+| `pc_allerte` | Bollettino criticità DPC (GitHub pcm-dpc), filtro comune/regione; oggi/domani riallineati alla data corrente | Esterno |
 | `dpc_radar` | Radar-DPC REST (22 prodotti: VMI, SRI, cumulate, IR108, TEMP, VIL/ETM/POH, CAPPI, SITES) | Esterno |
 | `checkwx_metar_taf` | CheckWX METAR/TAF (richiede key) | Esterno |
 | `aviationweather_metar` | AviationWeather METAR (fallback, no auth) | Esterno |

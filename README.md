@@ -81,7 +81,7 @@ METEO_MCP_DEBUG_PORT=3000 node mcp/dist/index.js
 | `open_meteo_ensemble` | Open-Meteo Ensemble | API |
 | `open_meteo_flood` | Open-Meteo Flood (GloFAS v4, portata fiumi a 5km) | API |
 | `open_meteo_seasonal` | Open-Meteo Seasonal (ECMWF SEAS5, outlook fino a 7 mesi) | API |
-| `pc_allerte` | Protezione Civile — bollettino criticità (GitHub pcm-dpc), filtro comune/regione | API |
+| `pc_allerte` | Protezione Civile — bollettino criticità (GitHub pcm-dpc), filtro comune/regione. Oggi/domani riallineati alla data corrente (prima dell'emissione delle ~14:30 vale il "domani" del bollettino di ieri, vedi `bollettino.nota`) | API |
 | `dpc_radar` | Radar-DPC REST (22 prodotti, GeoTIFF pre-signed) | API |
 | `checkwx_metar_taf` | CheckWX METAR/TAF (richiede key) | API |
 | `aviationweather_metar` | AviationWeather METAR (fallback, no auth) | API |
@@ -110,6 +110,9 @@ METEO_MCP_DEBUG_PORT=3000 node mcp/dist/index.js
 | `meteo_year_compare` | Confronto annuale: meteo attuale vs anno scorso (ERA5) | Locale |
 | `meteo_pollen` | Previsione pollini Italia (calendario + meteo) | Locale |
 
+> **Cambio comportamento 2026-12**: `pc_allerte` e `meteo_brief` riallineano oggi/domani
+> del bollettino DPC alla data italiana corrente (prima l'ultimo bollettino di ieri veniva
+> riportato come "oggi"); un bollettino di 2+ giorni fa è segnalato come scaduto.
 > **Breaking changes 2026-07**: `pc_allerte_wms` → `pc_allerte` (host bollettini defunto,
 > nuova fonte GitHub pcm-dpc), `dpc_radar_vmi` → `dpc_radar` (parsing risposta REST
 > aggiornata alla nuova piattaforma), `arpav_idro` nuova firma.
