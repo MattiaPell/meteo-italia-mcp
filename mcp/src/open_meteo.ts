@@ -212,7 +212,7 @@ export async function handleOpenMeteoForecast({
       current: current ? csv(current) : undefined,
       timezone,
       past_days: past_days ?? 0,
-      forecast_days: 16,
+      forecast_days: forecast_days ?? 16,
     });
   } else if (level === "2" || (level === "auto" && triggered)) {
     levelUsed = "2";
@@ -224,8 +224,21 @@ export async function handleOpenMeteoForecast({
       daily: daily ? csv(daily) : CORE_DAILY,
       current: current ? csv(current) : undefined,
       timezone,
-      past_days: 7,
+      past_days: past_days ?? 7,
       forecast_days: forecast_days ?? 7,
+    });
+  }
+
+  // Se l'approfondimento fallisce restano i dati del livello 1, già validi.
+  if (!finalRes.ok && finalRes !== l1) {
+    return toToolResult({
+      ...l1,
+      data: {
+        levelUsed: "1",
+        triggerActivated: triggered,
+        upgradeError: `Livello ${levelUsed} non disponibile: ${finalRes.error ?? `HTTP ${finalRes.status}`}`,
+        raw: l1.data,
+      },
     });
   }
 
@@ -395,7 +408,7 @@ export const forecastSchema = z.object({
     .enum(["1", "2", "3", "auto"])
     .default("auto")
     .describe(
-      "Fetch detail level: 1=core, 2=event-driven advanced, 3=use-case specialized, auto=decide from Level-1 triggers",
+      "Fetch detail level: 1=core, 2=event-driven advanced (default past_days 7), 3=use-case specialized (default forecast_days 16), auto=decide from Level-1 triggers. Explicit past_days/forecast_days always win. If the level 2/3 call fails, Level-1 data is returned with upgradeError.",
     ),
 });
 export type ForecastParams = z.infer<typeof forecastSchema>;

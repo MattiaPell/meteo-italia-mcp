@@ -113,6 +113,9 @@ METEO_MCP_DEBUG_PORT=3000 node mcp/dist/index.js
 > **Cambio comportamento 2026-12**: `pc_allerte` e `meteo_brief` riallineano oggi/domani
 > del bollettino DPC alla data italiana corrente (prima l'ultimo bollettino di ieri veniva
 > riportato come "oggi"); un bollettino di 2+ giorni fa è segnalato come scaduto.
+> `open_meteo_forecast`: ai livelli 2/3 `past_days`/`forecast_days` espliciti non vengono
+> più ignorati (default 7 giorni passati al livello 2, 16 di previsione al livello 3); se
+> il livello 2/3 fallisce si ottengono i dati del livello 1 con `upgradeError`.
 > **Breaking changes 2026-07**: `pc_allerte_wms` → `pc_allerte` (host bollettini defunto,
 > nuova fonte GitHub pcm-dpc), `dpc_radar_vmi` → `dpc_radar` (parsing risposta REST
 > aggiornata alla nuova piattaforma), `arpav_idro` nuova firma.
