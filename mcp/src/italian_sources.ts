@@ -83,31 +83,49 @@ export function parseMetarStation(s: RawMetar, nwpTempC?: number): MetarStation 
   };
 }
 
+/** Gruppo vento: direzione (3 cifre o VRB), velocità e raffica in nodi. */
+const METAR_WIND_RE = /^(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT$/;
+/** Direzione variabile (es. 350V050), tra vento e visibilità. */
+const METAR_WIND_VAR_RE = /^\d{3}V\d{3}$/;
+/** Temperatura/punto di rugiada, M = negativo (es. M02/M05, 05/M01, 12/). */
+const METAR_TEMP_RE = /^(M?\d{2})\/(M?\d{2})?$/;
+
+const metarSigned = (v: string) => (v.startsWith("M") ? -parseInt(v.slice(1), 10) : parseInt(v, 10));
+
 /** Parse an AviationWeather raw METAR text into the same normalized shape.
  *
- * Visibility is parsed from the first standalone 4-digit metre field (9999
- * means ≥10 km). CAVOK sets unlimited visibility. If `nwpTempC` is provided,
+ * Visibility is the 4-digit metre group after the wind group (and the
+ * optional variable-direction group); 9999 means ≥10 km. CAVOK sets 10 km.
+ * Temperatures with the M prefix are negative. If `nwpTempC` is provided,
  * `parseMetarStation` will compute the forecast-vs-observed temperature delta.
  */
 export function parseRawMetar(
   raw: string,
   _nwpTempC?: number,
 ): RawMetar & { wind_gust_kt: number | null; cavok: boolean } {
-  const temp = raw.match(/\b(\d{2})\/(\d{2})\b/);
-  const wind = raw.match(/(\d{3})(\d{2})(?:G(\d{2}))?KT/);
-  const cavok = /CAVOK/.test(raw);
-  // Visibility is the 4-digit number AFTER the wind group (KT).
-  // Match "KT" then optional spaces, then 4-5 digits (9999 = ≥10km, 10000 = 10km).
-  // Avoid matching digits inside the wind group (e.g. 36012KT → 3601 would be wrong).
-  const afterWind = wind ? raw.slice(raw.indexOf("KT") + 2) : raw;
-  const visMatch = cavok ? null : afterWind.match(/^\s*(\d{4,5})\b/);
-  const visibilityM = visMatch ? parseInt(visMatch[1], 10) : null;
+  // Il gruppo RMK e le tendenze (TEMPO/BECMG/NOSIG) non descrivono l'osservazione.
+  const body = raw.split(/\s(?:RMK|TEMPO|BECMG|NOSIG)\b/)[0];
+  const tokens = body.trim().split(/\s+/);
+  const cavok = tokens.includes("CAVOK");
+
+  const windIdx = tokens.findIndex((t) => METAR_WIND_RE.test(t));
+  const wind = windIdx >= 0 ? tokens[windIdx].match(METAR_WIND_RE) : null;
+
+  let visibilityM: number | null = cavok ? 10000 : null;
+  if (!cavok && windIdx >= 0) {
+    let i = windIdx + 1;
+    if (METAR_WIND_VAR_RE.test(tokens[i] ?? "")) i++;
+    if (/^\d{4}$/.test(tokens[i] ?? "")) visibilityM = parseInt(tokens[i], 10);
+  }
+
+  const temp = tokens.map((t) => t.match(METAR_TEMP_RE)).find((m) => m != null) ?? null;
+
   return {
     raw_text: raw,
-    temp_c: temp ? parseInt(temp[1], 10) : null,
+    temp_c: temp ? metarSigned(temp[1]) : null,
     wind_speed_kt: wind ? parseInt(wind[2], 10) : null,
     wind_gust_kt: wind && wind[3] ? parseInt(wind[3], 10) : null,
-    wind_dir_degrees: wind ? parseInt(wind[1], 10) : null,
+    wind_dir_degrees: wind && wind[1] !== "VRB" ? parseInt(wind[1], 10) : null,
     visibility_statute_mi: visibilityM != null ? visibilityM / 1609.34 : null,
     cavok,
   };
@@ -125,6 +143,40 @@ export function extractAviationWeatherStations(payload: unknown, nwpTempC?: numb
     }
     return parseMetarStation(s, nwpTempC);
   });
+}
+
+/** TAF normalizzato: testo grezzo e validità, da CheckWX decoded o aviationweather.gov JSON. */
+export interface TafSummary {
+  icao: string | null;
+  raw: string | null;
+  emissione: string | null;
+  validoDa: string | null;
+  validoA: string | null;
+}
+
+/** Epoch secondi (aviationweather) o stringa ISO (CheckWX) → ISO; altro → null. */
+function tafTime(v: unknown): string | null {
+  if (typeof v === "number" && Number.isFinite(v)) return new Date(v * 1000).toISOString();
+  return typeof v === "string" && v ? v : null;
+}
+
+export function summarizeTaf(rec: Record<string, unknown>): TafSummary {
+  const ts = (rec.timestamp ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : null);
+  return {
+    icao: str(rec.icaoId) ?? str(rec.icao),
+    raw: str(rec.rawTAF) ?? str(rec.raw_text),
+    emissione: tafTime(rec.issueTime ?? ts.issued),
+    validoDa: tafTime(rec.validTimeFrom ?? ts.from),
+    validoA: tafTime(rec.validTimeTo ?? ts.to),
+  };
+}
+
+/** Record da una risposta array / { data: [...] } / oggetto singolo. */
+function recordsOf(payload: unknown): Array<Record<string, unknown>> {
+  const inner = Array.isArray(payload) ? payload : ((payload as { data?: unknown } | null)?.data ?? payload);
+  const arr = Array.isArray(inner) ? inner : [inner];
+  return arr.filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
 }
 
 export async function handleCheckwxMetarTaf({
@@ -151,15 +203,17 @@ export async function handleCheckwxMetarTaf({
       },
     );
     if (r.ok) {
-      const inner = (r.data as { data?: unknown } | null)?.data;
-      const arr = (Array.isArray(inner) ? inner : [inner]) as Array<RawMetar | null | undefined>;
-      const stations = arr.filter((s): s is RawMetar => !!s).map((s) => parseMetarStation(s, nwpTempC));
+      const recs = recordsOf((r.data as { data?: unknown } | null)?.data);
+      if (type === "taf") {
+        return toToolResult({ ...r, data: { tafs: recs.map(summarizeTaf), raw: r.data, source: "checkwx" } });
+      }
+      const stations = (recs as RawMetar[]).map((s) => parseMetarStation(s, nwpTempC));
       return toToolResult({ ...r, data: { stations, raw: r.data, source: "checkwx" } });
     }
   }
 
-  // Fallback to aviationweather.gov (no auth)
-  const fallback = await apiGet("https://aviationweather.gov/api/data/metar", {
+  // Fallback to aviationweather.gov (no auth), stesso prodotto richiesto.
+  const fallback = await apiGet(`https://aviationweather.gov/api/data/${type}`, {
     ids: codes,
     format: "json",
   });
@@ -169,12 +223,15 @@ export async function handleCheckwxMetarTaf({
       url: "https://api.checkwx.com + https://aviationweather.gov",
       status: 0,
       data: null,
-      error: "Entrambe le fonti METAR non disponibili (CheckWX + AviationWeather)",
+      error: `Entrambe le fonti ${type.toUpperCase()} non disponibili (CheckWX + AviationWeather)`,
       elapsedMs: fallback.elapsedMs,
     });
   }
-  const payload = fallback.data;
-  const stations = extractAviationWeatherStations(payload, nwpTempC);
+  if (type === "taf") {
+    const tafs = recordsOf(fallback.data).map(summarizeTaf);
+    return toToolResult({ ...fallback, data: { tafs, raw: fallback.data, source: "aviationweather_fallback" } });
+  }
+  const stations = extractAviationWeatherStations(fallback.data, nwpTempC);
   return toToolResult({ ...fallback, data: { stations, raw: fallback.data, source: "aviationweather_fallback" } });
 }
 
@@ -277,7 +334,7 @@ export function registerItalianSources(server: McpServer) {
     {
       title: "CheckWX METAR/TAF",
       description:
-        "Decoded METAR/TAF from CheckWX for one or more ICAO airports. Requires CHECKWX_API_KEY env var. Used by skill Step K. Falls back automatically to aviationweather_metar if key is missing or API fails.",
+        "Decoded METAR/TAF from CheckWX for one or more ICAO airports. Requires CHECKWX_API_KEY env var. Used by skill Step K. Falls back automatically to aviationweather.gov (same product: METAR or TAF) if key is missing or API fails. METAR → data.stations (normalized); TAF → data.tafs (icao, raw, emissione, validoDa, validoA).",
       inputSchema: {
         icao: z.string().describe("Comma-separated ICAO codes, e.g. LIRF,LIMC,LIPE"),
         type: z.enum(["metar", "taf"]).default("metar").describe("Product type"),

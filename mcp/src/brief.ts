@@ -9,7 +9,7 @@ import { dynamicWeights, skillsFromVerification, ModelSkill } from "./model_scor
 import { fetchVerificationData, processModelVerification, DailyBag } from "./verification.js";
 import { fetchMetarVerification, skillsFromMetar } from "./metar_verification.js";
 import { normalizeModelId } from "./models.js";
-import { fetchLatestBulletin, fetchRadarLatest } from "./dpc.js";
+import { fetchLatestBulletin, fetchRadarLatest, normalizeName } from "./dpc.js";
 import type { BriefData, PassThrough } from "./brief_types.js";
 import {
   processNwpResult,
@@ -126,6 +126,14 @@ export async function runBrief(
   }
 }
 
+/** Confronto regione tollerante: accenti, trattini e nomi composti ("Trentino-Alto Adige" ⊃ "Trentino"). */
+function sameRegion(admin1: string | undefined, regione: string): boolean {
+  if (!admin1) return false;
+  const a = normalizeName(admin1).replace(/-/g, " ");
+  const r = normalizeName(regione).replace(/-/g, " ");
+  return a.includes(r) || r.includes(a);
+}
+
 async function resolveLocation(
   nome?: string,
   latitude?: number,
@@ -160,11 +168,13 @@ async function resolveLocation(
     if (!it.length) {
       return { ok: false, error: `Località '${nome}' non trovata in Italia.` };
     }
-    lat = it[0].latitude;
-    lon = it[0].longitude;
-    elevation = it[0].elevation ?? null;
-    comune = it[0].name;
-    regioneEff = regioneEff ?? it[0].admin1 ?? undefined;
+    // Omonimi: con `regione` si sceglie il primo risultato in quella regione.
+    const best = (regione ? it.find((x) => sameRegion(x.admin1, regione)) : undefined) ?? it[0];
+    lat = best.latitude;
+    lon = best.longitude;
+    elevation = best.elevation ?? null;
+    comune = best.name;
+    regioneEff = regioneEff ?? best.admin1 ?? undefined;
   }
   return { ok: true, lat, lon, comune, regioneEff, elevation };
 }
@@ -456,7 +466,9 @@ export function registerBrief(server: McpServer) {
         regione: z
           .string()
           .optional()
-          .describe("Regione (es. 'Veneto') — attiva l'adapter ARPA regionale. Auto da geocoding se possibile."),
+          .describe(
+            "Regione (es. 'Veneto') — attiva l'adapter ARPA regionale e, con `nome`, sceglie l'omonimo in questa regione. Auto da geocoding se possibile.",
+          ),
         days: z.coerce.number().int().min(1).max(7).default(3).describe("Giorni di previsione (1-7)"),
         models: z.string().optional().describe(`Lista modelli Open-Meteo, default ${DEFAULT_MODELS}`),
         elevation: z.coerce

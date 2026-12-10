@@ -436,6 +436,50 @@ describe("runBrief — errori di input e robustezza", () => {
     expect(r.data!.localita.elevation).toBe(1224);
     expect(r.data!.localita.lat).toBe(46.54);
   });
+
+  it("omonimi: con regione sceglie il risultato in quella regione", async () => {
+    const geo = (name: string, admin1: string, lat: number) => ({
+      name,
+      latitude: lat,
+      longitude: 11,
+      country_code: "IT",
+      admin1,
+      elevation: 100,
+    });
+    mocks.apiGet.mockImplementation((url: string) => {
+      if (url.includes("geocoding-api.open-meteo.com")) {
+        return Promise.resolve({
+          ok: true,
+          url,
+          status: 200,
+          elapsedMs: 1,
+          data: {
+            results: [
+              geo("San Martino", "Piemonte", 45.1),
+              geo("San Martino", "Toscana", 43.5),
+              geo("San Martino", "Trentino-Alto Adige", 46.2),
+            ],
+          },
+        });
+      }
+      if (url.includes("api.open-meteo.com/v1/forecast")) {
+        return Promise.resolve({ ok: true, url, status: 200, data: NWP_OK, elapsedMs: 1 });
+      }
+      if (url.includes("ensemble-api.open-meteo.com")) {
+        return Promise.resolve({ ok: true, url, status: 200, data: ENSEMBLE_OK, elapsedMs: 1 });
+      }
+      if (url.includes("aviationweather.gov")) {
+        return Promise.resolve({ ok: true, url, status: 200, data: METAR_OK, elapsedMs: 1 });
+      }
+      return Promise.reject(new Error(`apiGet mock: URL non gestito: ${url}`));
+    });
+    const toscana = await runBrief({ nome: "San Martino", regione: "toscana", days: 1 });
+    expect(toscana.data!.localita.lat).toBe(43.5);
+    const trentino = await runBrief({ nome: "San Martino", regione: "Trentino", days: 1 });
+    expect(trentino.data!.localita.lat).toBe(46.2);
+    const nessuna = await runBrief({ nome: "San Martino", regione: "Sicilia", days: 1 });
+    expect(nessuna.data!.localita.lat).toBe(45.1);
+  });
 });
 
 // ---------------------------------------------------------------------------

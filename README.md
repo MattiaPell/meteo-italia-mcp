@@ -83,7 +83,7 @@ METEO_MCP_DEBUG_PORT=3000 node mcp/dist/index.js
 | `open_meteo_seasonal` | Open-Meteo Seasonal (ECMWF SEAS5, outlook fino a 7 mesi) | API |
 | `pc_allerte` | Protezione Civile — bollettino criticità (GitHub pcm-dpc), filtro comune/regione. Oggi/domani riallineati alla data corrente (prima dell'emissione delle ~14:30 vale il "domani" del bollettino di ieri, vedi `bollettino.nota`) | API |
 | `dpc_radar` | Radar-DPC REST (22 prodotti, GeoTIFF pre-signed) | API |
-| `checkwx_metar_taf` | CheckWX METAR/TAF (richiede key) | API |
+| `checkwx_metar_taf` | CheckWX METAR/TAF (key opzionale: senza, fallback AviationWeather per lo stesso prodotto; TAF in `data.tafs`) | API |
 | `aviationweather_metar` | AviationWeather METAR (fallback, no auth) | API |
 | `dmi_lightning` | DMI Lightning (fulmini) | API |
 | `floods_it_monitoring` | floods.it (idro Trentino-Alto Adige) | API |
@@ -113,6 +113,13 @@ METEO_MCP_DEBUG_PORT=3000 node mcp/dist/index.js
 > **Cambio comportamento 2026-12**: `pc_allerte` e `meteo_brief` riallineano oggi/domani
 > del bollettino DPC alla data italiana corrente (prima l'ultimo bollettino di ieri veniva
 > riportato come "oggi"); un bollettino di 2+ giorni fa è segnalato come scaduto.
+> `open_meteo_forecast`: ai livelli 2/3 `past_days`/`forecast_days` espliciti non vengono
+> più ignorati (default 7 giorni passati al livello 2, 16 di previsione al livello 3); se
+> il livello 2/3 fallisce si ottengono i dati del livello 1 con `upgradeError`.
+> `meteo_brief`: con `nome` + `regione` sceglie il comune omonimo in quella regione
+> (prima prendeva sempre il primo risultato italiano del geocoding).
+> `checkwx_metar_taf` con `type=taf`: senza chiave CheckWX restituisce i TAF da
+> AviationWeather (`data.tafs`) invece di un METAR.
 > **Breaking changes 2026-07**: `pc_allerte_wms` → `pc_allerte` (host bollettini defunto,
 > nuova fonte GitHub pcm-dpc), `dpc_radar_vmi` → `dpc_radar` (parsing risposta REST
 > aggiornata alla nuova piattaforma), `arpav_idro` nuova firma.
@@ -152,6 +159,7 @@ Tutti gli endpoint contattati dal server MCP (elenco completo e verificato; l'ho
 
 **METAR/TAF aeronautici**
 - `https://aviationweather.gov/api/data/metar` — METAR grezzo/JSON senza chiave (fallback principale)
+- `https://aviationweather.gov/api/data/taf` — TAF JSON senza chiave (fallback di `checkwx_metar_taf` con `type=taf`)
 - `https://api.checkwx.com/v2/{metar|taf}/{ICAO}/decoded` — METAR/TAF decodificati (richiede `CHECKWX_API_KEY`)
 
 **Fulmini (lightning)**
