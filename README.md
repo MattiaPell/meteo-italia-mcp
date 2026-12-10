@@ -83,6 +83,7 @@ METEO_MCP_DEBUG_PORT=3000 node mcp/dist/index.js
 | `open_meteo_seasonal` | Open-Meteo Seasonal (ECMWF SEAS5, outlook fino a 7 mesi) | API |
 | `pc_allerte` | Protezione Civile — bollettino criticità (GitHub pcm-dpc), filtro comune/regione. Oggi/domani riallineati alla data corrente (prima dell'emissione delle ~14:30 vale il "domani" del bollettino di ieri, vedi `bollettino.nota`) | API |
 | `dpc_radar` | Radar-DPC REST (22 prodotti, GeoTIFF pre-signed) | API |
+| `dpc_radar_punto` | Radar-DPC nel punto: legge il GeoTIFF dell'ultimo prodotto (default SRI, pioggia in mm/h con classe di intensità) e il massimo entro `raggioKm` con distanza e direzione | API |
 | `checkwx_metar_taf` | CheckWX METAR/TAF (key opzionale: senza, fallback AviationWeather per lo stesso prodotto; TAF in `data.tafs`) | API |
 | `aviationweather_metar` | AviationWeather METAR (fallback, no auth) | API |
 | `dmi_lightning` | DMI Lightning (fulmini) | API |
@@ -129,6 +130,7 @@ METEO_MCP_DEBUG_PORT=3000 node mcp/dist/index.js
 > `meteo_brief`: con sole coordinate la regione (e l'adapter ARPA) viene dalla zona di
 > allerta DPC che contiene il punto (`localita.regioneFonte`); le allerte usano quella
 > zona (`allerte.matching = "zona"`, `allerte.zona`) prima del nome del comune.
+> **Nuovi 2026-12**: `dpc_radar_punto`.
 > **Breaking changes 2026-07**: `pc_allerte_wms` → `pc_allerte` (host bollettini defunto,
 > nuova fonte GitHub pcm-dpc), `dpc_radar_vmi` → `dpc_radar` (parsing risposta REST
 > aggiornata alla nuova piattaforma), `arpav_idro` nuova firma.
@@ -162,6 +164,7 @@ Tutti gli endpoint contattati dal server MCP (elenco completo e verificato; l'ho
 **Radar-DPC (nowcasting) — REST API ufficiale (https://dpc-radar.readthedocs.io/it/latest/api.html)**
 - `https://radar-api.protezionecivile.it/findLastProductByType` — ultimo timestamp per prodotto (VMI, SRI, SRT1, IR_108, TEMP, CUM3/6/12/24, CAPPI_1..10, VIL, ETM, POH, SITES)
 - `https://radar-api.protezionecivile.it/downloadProduct` — POST → pre-signed URL S3 del GeoTIFF (valida ~300s)
+- URL pre-signed S3 restituita da `downloadProduct` — GeoTIFF letto nel punto (dpc_radar_punto, meteo_brief)
 - `origin` header / query param obbligatorio: `https://radar.protezionecivile.it` (pure portale visuale)
 - WebSocket push (NON integrato nel MCP stdio, documentato): `wss://radar-wss.protezionecivile.it` — notifica nuovi prodotti; client ufficiali java/python su `https://github.com/pcm-dpc/DPC-Radar-data-downloader` (branch `radarv2`)
 - Servizi WMS/WMTS (`https://radar-geowebcache.protezionecivile.it/service/`) — NON usati: nel nostro caso non utili (PNG tile 256×256 a layer fissato, no arricchimento informativo rispetto al GeoTIFF+REST)

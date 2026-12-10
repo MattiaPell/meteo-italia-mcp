@@ -4,6 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { registerOpenMeteo } from "./open_meteo.js";
 import { registerItalianSources } from "./italian_sources.js";
 import { registerDpc } from "./dpc.js";
+import { registerRadarPoint } from "./radar_point.js";
 import { registerArpav } from "./regioni/arpav.js";
 import { registerMeteotrentino } from "./regioni/meteotrentino.js";
 import { registerArpae } from "./regioni/arpae.js";
@@ -42,6 +43,7 @@ const server = new McpServer(
 registerOpenMeteo(server);
 registerItalianSources(server);
 registerDpc(server);
+registerRadarPoint(server);
 registerArpav(server);
 registerMeteotrentino(server);
 registerArpae(server);
