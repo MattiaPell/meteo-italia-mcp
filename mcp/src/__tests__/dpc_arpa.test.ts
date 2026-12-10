@@ -6,9 +6,11 @@ import {
   filterZones,
   maxLevel,
   normalizeName,
+  regionOfZone,
   type BulletinResult,
   type BulletinZone,
 } from "../dpc.js";
+import { DPC_ZONE_PER_REGIONE } from "../dpc_zone_regioni.js";
 import { parseArpavIdroXml, parseArpavIdroStation } from "../regioni/arpav.js";
 import { parseMeteoTrentinoStations, parseMeteoTrentinoObs } from "../regioni/meteotrentino.js";
 import { parseMetarStation } from "../italian_sources.js";
@@ -225,6 +227,35 @@ describe("extractZoneRegionMap", () => {
   it("returns empty map if no matches are found", () => {
     const map = extractZoneRegionMap("<p>No regions here</p>");
     expect(map.size).toBe(0);
+  });
+});
+
+describe("regionOfZone", () => {
+  it("senza descrizione HTML (giorno senza allerte) usa la tabella statica", () => {
+    expect(regionOfZone("Nodo Idraulico di Milano")).toBe("Lombardia");
+    expect(regionOfZone("Basi-E2")).toBe("Basilicata");
+    expect(regionOfZone("Provincia Autonoma di Bolzano")).toBe("Trentino-Alto Adige");
+  });
+
+  it("tollera 'd?Aosta' / \"d'Aosta\" (encoding del GeoJSON)", () => {
+    expect(regionOfZone("Valle di Cogne, Valsavarenche e Valle di Rhêmes")).toBe("Valle d'Aosta");
+    expect(
+      regionOfZone(
+        "Valle d'Aosta centrale, Valle del Gran San Bernardo da Aosta a Valpelline,Valle di Saint-Barthélemy e Valtournenche",
+      ),
+    ).toBe("Valle d'Aosta");
+  });
+
+  it("la descrizione del bollettino ha la precedenza; zona sconosciuta → null", () => {
+    expect(regionOfZone("Costa romagnola", new Map([["costa romagnola", "Emilia Romagna"]]))).toBe("Emilia Romagna");
+    expect(regionOfZone("Zona inventata")).toBeNull();
+  });
+
+  it("tabella: 20 regioni, 187 zone senza nomi duplicati", () => {
+    const zone = Object.values(DPC_ZONE_PER_REGIONE).flat();
+    expect(Object.keys(DPC_ZONE_PER_REGIONE)).toHaveLength(20);
+    expect(zone).toHaveLength(187);
+    expect(new Set(zone.map((z) => normalizeName(z).replace(/[^a-z0-9]+/g, ""))).size).toBe(187);
   });
 });
 

@@ -123,6 +123,9 @@ METEO_MCP_DEBUG_PORT=3000 node mcp/dist/index.js
 > `meteo_brief`: tra i modelli di default c'è ECMWF AIFS (`ecmwf_aifs025_single`, modello IA,
 > 0.25°, passo 6 h). L'id `ecmwf_aifs025` usato in pesi/cataloghi è diventato
 > `ecmwf_aifs025_single` (id Open-Meteo corrente).
+> `pc_allerte` / `meteo_brief`: la regione di ogni zona di allerta viene da una tabella
+> statica (187 zone DPC) se il bollettino non la riporta: nei giorni senza allerte il
+> filtro `regione` prima non trovava nessuna zona.
 > **Breaking changes 2026-07**: `pc_allerte_wms` → `pc_allerte` (host bollettini defunto,
 > nuova fonte GitHub pcm-dpc), `dpc_radar_vmi` → `dpc_radar` (parsing risposta REST
 > aggiornata alla nuova piattaforma), `arpav_idro` nuova firma.

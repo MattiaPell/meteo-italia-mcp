@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { apiGet, apiPostJson, toToolResult, ApiResult } from "./http.js";
+import { DPC_ZONE_PER_REGIONE } from "./dpc_zone_regioni.js";
 
 // ---------------------------------------------------------------------------
 // Protezione Civile — bollettino di criticità nazionale
@@ -84,6 +85,20 @@ export function extractZoneRegionMap(html: string): Map<string, string> {
   return map;
 }
 
+/** Chiave robusta per i nomi zona: il GeoJSON ha a volte "d?Aosta" per "d'Aosta". */
+function zoneKey(zona: string): string {
+  return normalizeName(zona).replace(/[^a-z0-9]+/g, "");
+}
+
+const STATIC_ZONE_REGION = new Map<string, string>(
+  Object.entries(DPC_ZONE_PER_REGIONE).flatMap(([regione, zone]) => zone.map((z) => [zoneKey(z), regione] as const)),
+);
+
+/** Regione della zona: dalla descrizione del bollettino, altrimenti dalla tabella statica. */
+export function regionOfZone(zona: string, regionByZone: Map<string, string> = new Map()): string | null {
+  return regionByZone.get(normalizeName(zona)) ?? STATIC_ZONE_REGION.get(zoneKey(zona)) ?? null;
+}
+
 interface BulletinMeta {
   name?: string;
   date?: string;
@@ -112,7 +127,7 @@ function parseZoneGeojson(
     const comuniArray = Array.isArray(comuni) ? comuni.map(String) : [];
     zones.push({
       zona,
-      regione: regionByZone.get(normalizeName(zona)) ?? null,
+      regione: regionOfZone(zona, regionByZone),
       comuni: comuniArray,
       normalizedComuni: new Set(comuniArray.map(normalizeName)),
       livelli: {
